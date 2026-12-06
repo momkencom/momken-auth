@@ -1,0 +1,47 @@
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const principals = sqliteTable('principals', {
+  id: text('id').primaryKey(),
+  subject: text('subject').notNull().unique(),
+  displayName: text('display_name'),
+  status: text('status').notNull().default('active'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const emailAddresses = sqliteTable('email_addresses', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id').notNull().references(() => principals.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  normalizedEmail: text('normalized_email').notNull().unique(),
+  verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const credentials = sqliteTable('credentials', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id').notNull().references(() => principals.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  secretHash: text('secret_hash').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const applicationClients = sqliteTable('application_clients', {
+  id: text('id').primaryKey(),
+  clientId: text('client_id').notNull().unique(),
+  name: text('name').notNull(),
+  clientType: text('client_type').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const auditEvents = sqliteTable('audit_events', {
+  id: text('id').primaryKey(),
+  actorPrincipalId: text('actor_principal_id').references(() => principals.id, { onDelete: 'set null' }),
+  eventType: text('event_type').notNull(),
+  outcome: text('outcome').notNull(),
+  correlationId: text('correlation_id'),
+  metadataJson: text('metadata_json'),
+  occurredAt: integer('occurred_at', { mode: 'timestamp_ms' }).notNull(),
+});

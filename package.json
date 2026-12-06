@@ -1,0 +1,17 @@
+{
+  "name": "momken-auth",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm --filter @momken-auth/api typecheck",
+    "test": "pnpm --filter @momken-auth/api test",
+    "build": "pnpm --filter @momken-auth/api build",
+    "lint": "pnpm --filter @momken-auth/api lint",
+    "dev": "pnpm --filter @momken-auth/api start:dev",
+    "test:e2e": "pnpm --filter @momken-auth/api test:e2e"
+  }
+}

@@ -26,6 +26,59 @@ describe('DatabaseService', () => {
 
     const database = new DatabaseService();
     await expect(database.onModuleInit()).resolves.toBeUndefined();
+    const foreignKeys = await database.query<{ foreign_keys: number }>(
+      'PRAGMA foreign_keys',
+    );
+    expect(foreignKeys.rows[0]?.foreign_keys).toBe(1);
     await closeDatabase(database);
+  });
+
+  it('keeps concurrent SQLite queries outside an open transaction', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/momken-auth-transaction.sqlite';
+    const database = new DatabaseService();
+    await database.onModuleInit();
+    try {
+      await database.query(
+        'CREATE TABLE transaction_probe (value INTEGER NOT NULL)',
+      );
+      const transaction = database.transaction(async (query) => {
+        await query('INSERT INTO transaction_probe (value) VALUES (?)', [1]);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        await query('INSERT INTO transaction_probe (value) VALUES (?)', [2]);
+      });
+      const outsideRead = database.query<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM transaction_probe',
+      );
+      await transaction;
+      const result = await outsideRead;
+      expect(result.rows[0]?.count).toBe(2);
+    } finally {
+      await closeDatabase(database);
+    }
+  });
+
+  it('rolls back all SQLite writes when a transaction fails', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/momken-auth-rollback.sqlite';
+    const database = new DatabaseService();
+    await database.onModuleInit();
+    try {
+      await database.query(
+        'CREATE TABLE rollback_probe (value INTEGER NOT NULL)',
+      );
+      await expect(
+        database.transaction(async (query) => {
+          await query('INSERT INTO rollback_probe (value) VALUES (?)', [1]);
+          throw new Error('force rollback');
+        }),
+      ).rejects.toThrow('force rollback');
+      const result = await database.query<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM rollback_probe',
+      );
+      expect(result.rows[0]?.count).toBe(0);
+    } finally {
+      await closeDatabase(database);
+    }
   });
 });

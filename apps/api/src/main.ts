@@ -1,9 +1,38 @@
 import 'dotenv/config';
+import 'reflect-metadata';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import type { NextFunction, Request, Response } from 'express';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      strictTransportSecurity:
+        process.env.NODE_ENV === 'production'
+          ? { maxAge: 15_552_000, includeSubDomains: false, preload: false }
+          : false,
+    }),
+  );
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (request.path.startsWith('/v1/auth')) {
+      response.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
+  app.use(cookieParser());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: false },
+    }),
+  );
   app.enableShutdownHooks();
   app.setGlobalPrefix('v1');
   await app.listen(Number(process.env.PORT ?? 3000), '127.0.0.1');

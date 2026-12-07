@@ -11,7 +11,9 @@ export const principals = sqliteTable('principals', {
 
 export const emailAddresses = sqliteTable('email_addresses', {
   id: text('id').primaryKey(),
-  principalId: text('principal_id').notNull().references(() => principals.id, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
   email: text('email').notNull(),
   normalizedEmail: text('normalized_email').notNull().unique(),
   verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }),
@@ -20,7 +22,9 @@ export const emailAddresses = sqliteTable('email_addresses', {
 
 export const credentials = sqliteTable('credentials', {
   id: text('id').primaryKey(),
-  principalId: text('principal_id').notNull().references(() => principals.id, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
   kind: text('kind').notNull(),
   secretHash: text('secret_hash').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
@@ -38,10 +42,48 @@ export const applicationClients = sqliteTable('application_clients', {
 
 export const auditEvents = sqliteTable('audit_events', {
   id: text('id').primaryKey(),
-  actorPrincipalId: text('actor_principal_id').references(() => principals.id, { onDelete: 'set null' }),
+  actorPrincipalId: text('actor_principal_id').references(() => principals.id, {
+    onDelete: 'set null',
+  }),
   eventType: text('event_type').notNull(),
   outcome: text('outcome').notNull(),
   correlationId: text('correlation_id'),
   metadataJson: text('metadata_json'),
   occurredAt: integer('occurred_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const emailVerificationTokens = sqliteTable(
+  'email_verification_tokens',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+);
+
+export const passwordResetTokens = sqliteTable('password_reset_tokens', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const authSessions = sqliteTable('auth_sessions', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });

@@ -30,8 +30,8 @@ BEGIN
   SELECT count(*) INTO app_tables
   FROM information_schema.tables
   WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
-  IF app_tables <> 16 THEN
-    RAISE EXCEPTION 'Expected 16 application tables after migration, found %', app_tables;
+  IF app_tables <> 17 THEN
+    RAISE EXCEPTION 'Expected 17 application tables after migration, found %', app_tables;
   END IF;
 
   SELECT count(*) INTO qr_columns
@@ -53,13 +53,40 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 6 THEN
-    RAISE EXCEPTION 'Expected 6 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 7 THEN
+    RAISE EXCEPTION 'Expected 7 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'principals' AND column_name = 'created_at') <> 'bigint' THEN
     RAISE EXCEPTION 'principals.created_at must be bigint epoch milliseconds';
+  END IF;
+END $$;
+
+-- Exercise the same atomic upsert semantics used by DatabaseThrottlerStorage.
+DO $$
+DECLARE
+  now_ms bigint := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
+  hit_count bigint;
+  block_until bigint;
+  request_number integer;
+BEGIN
+  FOR request_number IN 1..3 LOOP
+    INSERT INTO rate_limit_buckets (bucket_key, total_hits, expires_at, blocked_until)
+    VALUES ('postgres-throttler-probe', 1, now_ms + 60000, 0)
+    ON CONFLICT (bucket_key) DO UPDATE SET
+      total_hits = CASE WHEN rate_limit_buckets.expires_at <= now_ms THEN 1 ELSE rate_limit_buckets.total_hits + 1 END,
+      expires_at = CASE WHEN rate_limit_buckets.expires_at <= now_ms THEN now_ms + 60000 ELSE rate_limit_buckets.expires_at END,
+      blocked_until = CASE
+        WHEN rate_limit_buckets.blocked_until > now_ms THEN rate_limit_buckets.blocked_until
+        WHEN (CASE WHEN rate_limit_buckets.expires_at <= now_ms THEN 1 ELSE rate_limit_buckets.total_hits + 1 END) > 2 THEN now_ms + 60000
+        ELSE 0
+      END;
+  END LOOP;
+  SELECT total_hits, blocked_until INTO hit_count, block_until
+  FROM rate_limit_buckets WHERE bucket_key = 'postgres-throttler-probe';
+  IF hit_count <> 3 OR block_until <= now_ms THEN
+    RAISE EXCEPTION 'PostgreSQL atomic throttler upsert failed: hits %, blocked_until %', hit_count, block_until;
   END IF;
 END $$;
 SQL

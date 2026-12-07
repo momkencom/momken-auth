@@ -43,6 +43,13 @@
       "when": 1796616340099,
       "tag": "0005_keen_roulette",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796620086994,
+      "tag": "0006_right_terror",
+      "breakpoints": true
     }
   ]
 }

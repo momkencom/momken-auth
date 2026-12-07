@@ -43,6 +43,13 @@
       "when": 1796616348959,
       "tag": "0005_demonic_ego",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796620105764,
+      "tag": "0006_material_rachel_grey",
+      "breakpoints": true
     }
   ]
 }

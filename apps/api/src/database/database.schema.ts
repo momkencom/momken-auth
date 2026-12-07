@@ -13,6 +13,7 @@ export const POSTGRES_REQUIRED_TABLES = [
   'oauth_tokens',
   'password_reset_tokens',
   'principals',
+  'rate_limit_buckets',
   'qr_login_sessions',
   'signing_keys',
 ] as const;

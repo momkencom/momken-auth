@@ -210,3 +210,10 @@ export const oauthTokens = pgTable('oauth_tokens', {
   revokedAt: bigint('revoked_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
+
+export const rateLimitBuckets = pgTable('rate_limit_buckets', {
+  bucketKey: text('bucket_key').primaryKey(),
+  totalHits: bigint('total_hits', { mode: 'number' }).notNull(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  blockedUntil: bigint('blocked_until', { mode: 'number' }).notNull().default(0),
+});

@@ -46,6 +46,22 @@ describe('DatabaseService', () => {
     }
   });
 
+  it('applies the shared rate-limit bucket migration to a fresh SQLite database', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/momken-auth-rate-limit-migration.sqlite';
+    const database = new DatabaseService();
+    await database.onModuleInit();
+    try {
+      await database.applySqliteMigrations();
+      const result = await database.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rate_limit_buckets'",
+      );
+      expect(result.rows).toHaveLength(1);
+    } finally {
+      await closeDatabase(database);
+    }
+  });
+
   it('applies the QR login session migration to a fresh SQLite database', async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/momken-auth-qr-migration.sqlite';

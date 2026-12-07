@@ -215,3 +215,10 @@ export const oauthTokens = sqliteTable('oauth_tokens', {
   revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
+
+export const rateLimitBuckets = sqliteTable('rate_limit_buckets', {
+  bucketKey: text('bucket_key').primaryKey(),
+  totalHits: integer('total_hits').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  blockedUntil: integer('blocked_until').notNull().default(0),
+});

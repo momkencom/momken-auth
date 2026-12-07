@@ -96,7 +96,9 @@ pnpm --filter @momken-auth/api db:migrate
 NODE_ENV=production DATABASE_URL=postgresql://user:password@host:5432/momken_auth pnpm --filter @momken-auth/api db:generate
 ```
 
-Migration `0005` creates the QR login session table for both dialects. PostgreSQL migrations are verified against an isolated PostgreSQL 17 cluster by `pnpm run test:postgres-migrations`. The test covers clean Drizzle installs, required tables/indexes/foreign keys, migration history, and timestamp-preserving upgrades. Run the same migration command against the production database as a deployment pre-step. API startup fails closed if PostgreSQL is unreachable or any required application table is missing.
+Migration `0005` creates the QR login session table; migration `0006` adds shared API rate-limit buckets for both dialects. PostgreSQL migrations are verified against an isolated PostgreSQL 17 cluster by `pnpm run test:postgres-migrations`. The test covers clean Drizzle installs, required tables/indexes/foreign keys, migration history, and timestamp-preserving upgrades. Run the same migration command against the production database as a deployment pre-step. API startup fails closed if PostgreSQL is unreachable or any required application table is missing.
+
+All global and endpoint-specific `@Throttle` policies use atomic database-backed counters. SQLite is used in development and PostgreSQL in production, so multiple API instances share limits without relying on process-local memory. Tracker keys are SHA-256 digests rather than raw IP/key strings. Existing per-account lockout (10 consecutive failures within 15 minutes) and MFA failure auditing remain enabled. Expired buckets reset on the next request for that key; old inactive rows can be pruned by a future maintenance job.
 
 ## Environment
 
@@ -119,4 +121,4 @@ pnpm audit
 
 ## Remaining release gates
 
-Distributed rate limiting, deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are future work.
+Deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are future work.

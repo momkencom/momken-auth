@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { rmSync } from 'node:fs';
 import { AppModule } from './../src/app.module.js';
+import { DatabaseService } from './../src/database/database.service.js';
 
 describe('Momken Auth API (e2e)', () => {
   let app: INestApplication<App>;
@@ -21,6 +22,7 @@ describe('Momken Auth API (e2e)', () => {
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('v1');
     await app.init();
+    await app.get(DatabaseService).applySqliteMigrations();
   });
 
   it('returns the service health status', () => {

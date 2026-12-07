@@ -51,6 +51,8 @@ The development launcher starts the API on port `3001` and the admin app on `0.0
 | GET | `/v1/auth/passkeys` | List the signed-in user's passkeys without exposing public keys |
 | POST | `/v1/auth/passkeys/:credentialId/revoke` | Revoke a passkey after password reauthentication |
 
+Session policy: `AUTH_SESSION_TTL_MS` defaults to 12 hours; `AUTH_SESSION_IDLE_TIMEOUT_MS` defaults to 30 minutes. Both are positive millisecond values, bounded to 30 days, and idle timeout cannot exceed absolute lifetime. Authenticated requests refresh activity; idle sessions are revoked on their next use.
+
 ## Passkeys / WebAuthn
 
 Configure `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, and `WEBAUTHN_ORIGIN` before enabling passkeys. `WEBAUTHN_ORIGIN` must be the exact browser origin (scheme, hostname, and optional port, with no path); the RP ID must equal that hostname or be a parent domain. Production requires HTTPS. The development defaults are `localhost` and `http://localhost:3000`.

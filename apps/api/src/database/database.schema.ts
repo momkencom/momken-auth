@@ -32,3 +32,20 @@ export function assertPostgresSchema(tableNames: readonly string[]): void {
     );
   }
 }
+
+export function assertPostgresSchemaColumns(
+  columns: readonly { table_name: string; column_name: string }[],
+): void {
+  const available = new Set(
+    columns.map(
+      ({ table_name, column_name }) => `${table_name}.${column_name}`,
+    ),
+  );
+  const required = ['auth_sessions.last_activity_at'];
+  const missing = required.filter((column) => !available.has(column));
+  if (missing.length > 0) {
+    throw new Error(
+      `Production PostgreSQL schema is incomplete; run the database migrations before starting Momken Auth. Missing columns: ${missing.join(', ')}`,
+    );
+  }
+}

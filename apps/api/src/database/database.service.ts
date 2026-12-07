@@ -7,7 +7,10 @@ import { Pool } from 'pg';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/node-postgres';
 import type { QueryResult as PgQueryResult } from 'pg';
 import { resolveDatabaseConfig } from './database.config.js';
-import { assertPostgresSchema } from './database.schema.js';
+import {
+  assertPostgresSchema,
+  assertPostgresSchemaColumns,
+} from './database.schema.js';
 
 export type DatabaseQueryResult<T> = { rows: T[]; rowCount: number };
 export type DatabaseQuery = <T = Record<string, unknown>>(
@@ -230,6 +233,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
         );
         assertPostgresSchema(schema.rows.map((row) => row.table_name));
+        const columns = await this.postgres.query<{
+          table_name: string;
+          column_name: string;
+        }>(
+          `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`,
+        );
+        assertPostgresSchemaColumns(columns.rows);
       } catch (error) {
         if (
           error instanceof Error &&

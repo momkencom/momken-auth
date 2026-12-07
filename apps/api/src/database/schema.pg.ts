@@ -110,6 +110,7 @@ export const authSessions = pgTable('auth_sessions', {
     .references(() => principals.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  lastActivityAt: bigint('last_activity_at', { mode: 'number' }).notNull(),
   revokedAt: bigint('revoked_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });

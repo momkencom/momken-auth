@@ -112,6 +112,9 @@ export const authSessions = sqliteTable('auth_sessions', {
     .references(() => principals.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  lastActivityAt: integer('last_activity_at', {
+    mode: 'timestamp_ms',
+  }).notNull(),
   revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });

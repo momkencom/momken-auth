@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthService } from './auth.service.js';
 import { generateTotp } from './totp.js';
@@ -180,6 +181,54 @@ describe('AuthService', () => {
       'SELECT token_hash FROM auth_sessions',
     );
     expect(stored.rows[0]?.token_hash).not.toBe(session.token);
+  });
+
+  it('expires an idle session and refreshes activity for an active session', async () => {
+    await auth.register({
+      email: 'idle-session@example.com',
+      password: TEST_PASSWORD,
+    });
+    const token = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(token);
+    const session = await auth.login({
+      email: 'idle-session@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (session.kind !== 'session') throw new Error('Expected a session');
+
+    const before = await database.query<{ last_activity_at: number }>(
+      'SELECT last_activity_at FROM auth_sessions WHERE token_hash = ?',
+      [createHash('sha256').update(session.token).digest('hex')],
+    );
+    expect(before.rows[0]?.last_activity_at).toBeGreaterThan(0);
+    await expect(
+      auth.authenticateSession(session.token),
+    ).resolves.toMatchObject({ principalId: session.principalId });
+    const refreshed = await database.query<{ last_activity_at: number }>(
+      'SELECT last_activity_at FROM auth_sessions WHERE token_hash = ?',
+      [createHash('sha256').update(session.token).digest('hex')],
+    );
+    expect(refreshed.rows[0]!.last_activity_at).toBeGreaterThanOrEqual(
+      before.rows[0]!.last_activity_at,
+    );
+
+    await database.query(
+      'UPDATE auth_sessions SET last_activity_at = ? WHERE token_hash = ?',
+      [
+        Date.now() - 31 * 60 * 1000,
+        createHash('sha256').update(session.token).digest('hex'),
+      ],
+    );
+    await expect(auth.authenticateSession(session.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    const revoked = await database.query<{ revoked_at: number | null }>(
+      'SELECT revoked_at FROM auth_sessions WHERE token_hash = ?',
+      [createHash('sha256').update(session.token).digest('hex')],
+    );
+    expect(revoked.rows[0]?.revoked_at).not.toBeNull();
   });
 
   it('requires TOTP enrollment confirmation and returns one-time recovery codes', async () => {

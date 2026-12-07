@@ -16,10 +16,10 @@ import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
 import { base32Encode, verifyTotp } from './totp.js';
 import { decryptSecret, encryptSecret } from './secret-vault.js';
+import { resolveSessionPolicy } from './session-policy.js';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const QR_LOGIN_TTL_MS = 2 * 60 * 1000;
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
@@ -474,7 +474,7 @@ export class AuthService {
     }
 
     const sessionToken = createOpaqueToken();
-    const expiresAt = now + SESSION_TTL_MS;
+    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
     try {
       await this.database.transaction(async (query) => {
         if (input.recoveryCode) {
@@ -509,12 +509,13 @@ export class AuthService {
             'MFA challenge has already been used',
           );
         await query(
-          'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+          'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [
             randomUUID(),
             challenge.principal_id,
             digest(sessionToken),
             expiresAt,
+            now,
             now,
           ],
         );
@@ -553,11 +554,11 @@ export class AuthService {
   ): Promise<SessionResult> {
     const token = createOpaqueToken();
     const now = Date.now();
-    const expiresAt = now + SESSION_TTL_MS;
+    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
     await this.database.transaction(async (query) => {
       await query(
-        'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
-        [randomUUID(), principalId, digest(token), expiresAt, now],
+        'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+        [randomUUID(), principalId, digest(token), expiresAt, now, now],
       );
       await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
@@ -693,16 +694,36 @@ export class AuthService {
     token: string,
   ): Promise<{ principalId: string; role: string }> {
     const now = Date.now();
-    const sessions = await this.database.query<{
-      principal_id: string;
-      role: string;
-    }>(
-      `SELECT s.principal_id, p.role FROM auth_sessions s
-       INNER JOIN principals p ON p.id = s.principal_id
-       WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND p.status = 'active' LIMIT 1`,
-      [digest(token), now],
-    );
-    const session = sessions.rows[0];
+    const policy = resolveSessionPolicy();
+    const session = await this.database.transaction(async (query) => {
+      const sessions = await query<{
+        id: string;
+        principal_id: string;
+        role: string;
+        last_activity_at: number;
+      }>(
+        `SELECT s.id, s.principal_id, s.last_activity_at, p.role
+         FROM auth_sessions s
+         INNER JOIN principals p ON p.id = s.principal_id
+         WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND p.status = 'active' LIMIT 1`,
+        [digest(token), now],
+      );
+      const current = sessions.rows[0];
+      if (!current) return null;
+      if (current.last_activity_at <= now - policy.idleTimeoutMs) {
+        await query(
+          'UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+          [now, current.id],
+        );
+        return null;
+      }
+      const refreshed = await query(
+        'UPDATE auth_sessions SET last_activity_at = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND last_activity_at > ?',
+        [now, current.id, now, now - policy.idleTimeoutMs],
+      );
+      if (refreshed.rowCount !== 1) return null;
+      return current;
+    });
     if (!session) throw new UnauthorizedException('Invalid session');
     return { principalId: session.principal_id, role: session.role };
   }
@@ -1455,7 +1476,7 @@ export class AuthService {
     }
 
     const sessionToken = createOpaqueToken();
-    const sessionExpiresAt = now + SESSION_TTL_MS;
+    const sessionExpiresAt = now + resolveSessionPolicy().absoluteTtlMs;
     const principalId = record.approved_by_principal_id;
 
     await this.database.transaction(async (query) => {
@@ -1474,12 +1495,13 @@ export class AuthService {
         throw new UnauthorizedException('QR sign-in session already consumed');
       }
       await query(
-        'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+        'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [
           randomUUID(),
           principalId,
           digest(sessionToken),
           sessionExpiresAt,
+          now,
           now,
         ],
       );

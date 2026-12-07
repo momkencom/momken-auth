@@ -24,6 +24,7 @@ DO $$
 DECLARE
   app_tables integer;
   qr_columns integer;
+  session_activity_columns integer;
   foreign_keys integer;
   migration_rows integer;
 BEGIN
@@ -37,6 +38,13 @@ BEGIN
   SELECT count(*) INTO qr_columns
   FROM information_schema.columns
   WHERE table_schema = 'public' AND table_name = 'qr_login_sessions';
+  SELECT count(*) INTO session_activity_columns
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'auth_sessions' AND column_name = 'last_activity_at';
+  IF session_activity_columns <> 1 THEN
+    RAISE EXCEPTION 'Missing auth_sessions.last_activity_at idle-timeout column';
+  END IF;
+
   IF qr_columns <> 9 THEN
     RAISE EXCEPTION 'Expected 9 QR login columns, found %', qr_columns;
   END IF;
@@ -56,8 +64,8 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 9 THEN
-    RAISE EXCEPTION 'Expected 9 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 10 THEN
+    RAISE EXCEPTION 'Expected 10 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -119,6 +127,13 @@ for migration in apps/api/drizzle/postgres/000{1,2,3,4,5,6,7,8}_*.sql; do
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
 done
 
+# Existing sessions are safely forced to reauthenticate when the idle timestamp is introduced.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at)
+VALUES ('migration-session', 'migration-principal', 'migration-session-hash', 1735788045000, NULL, 1735787045000);
+SQL
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0009_peaceful_sharon_ventura.sql
+
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
 DECLARE
@@ -147,6 +162,9 @@ BEGIN
   END IF;
   IF (SELECT occurred_at FROM audit_events WHERE id = 'migration-audit') <> expected_epoch THEN
     RAISE EXCEPTION 'Audit timestamp conversion lost precision or changed value';
+  END IF;
+  IF (SELECT last_activity_at FROM auth_sessions WHERE id = 'migration-session') <> 0 THEN
+    RAISE EXCEPTION 'Existing sessions must require reauthentication after idle-timeout migration';
   END IF;
   IF to_regclass('public.passkey_credentials') IS NULL OR to_regclass('public.passkey_challenges') IS NULL THEN
     RAISE EXCEPTION 'Passkey tables missing after additive upgrade migrations';

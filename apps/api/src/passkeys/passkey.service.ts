@@ -8,6 +8,7 @@ import {
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { verify } from '@node-rs/argon2';
 import { DatabaseService } from '../database/database.service.js';
+import { resolveSessionPolicy } from '../auth/session-policy.js';
 import {
   WEBAUTHN_ADAPTER,
   type AuthenticationResponseJSON,
@@ -16,7 +17,6 @@ import {
 } from './webauthn.adapter.js';
 
 const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -302,7 +302,7 @@ export class PasskeyService {
     }
     const now = Date.now();
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = now + SESSION_TTL_MS;
+    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
     try {
       await this.database.transaction(async (query) => {
         const updated = await query(
@@ -319,8 +319,15 @@ export class PasskeyService {
         if (updated.rowCount !== 1)
           throw new UnauthorizedException('Passkey authentication failed');
         await query(
-          'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
-          [randomUUID(), passkey.principal_id, digest(token), expiresAt, now],
+          'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+          [
+            randomUUID(),
+            passkey.principal_id,
+            digest(token),
+            expiresAt,
+            now,
+            now,
+          ],
         );
         await query(
           'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',

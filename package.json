@@ -12,7 +12,8 @@
     "lint": "npm run lint --workspace=apps/api && npm run lint --workspace=apps/admin",
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/start.mjs",
-    "test:e2e": "npm run test:e2e --workspace=apps/api"
+    "test:e2e": "npm run test:e2e --workspace=apps/api",
+    "test:postgres-migrations": "bash scripts/test-postgres-migrations.sh"
   },
   "workspaces": [
     "apps/*",

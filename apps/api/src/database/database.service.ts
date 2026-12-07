@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/node-postgres';
 import type { QueryResult as PgQueryResult } from 'pg';
 import { resolveDatabaseConfig } from './database.config.js';
+import { assertPostgresSchema } from './database.schema.js';
 
 export type DatabaseQueryResult<T> = { rows: T[]; rowCount: number };
 export type DatabaseQuery = <T = Record<string, unknown>>(
@@ -49,7 +50,6 @@ function createPlaceholderDrizzleDb(): ReturnType<typeof drizzlePostgres> {
 export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly sqlite: DatabaseSync | undefined;
   private readonly postgres: Pool | undefined;
-  private postgresOffline = false;
   private sqliteQueue: Promise<void> = Promise.resolve();
   readonly db: ReturnType<typeof drizzlePostgres>;
 
@@ -65,15 +65,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    try {
-      this.postgres = new Pool({ connectionString: config.url, max: 10 });
-      this.db = drizzlePostgres(this.postgres);
-    } catch {
-      console.warn('[AI Studio] Database not connected — using mock');
-      this.postgres = undefined;
-      this.postgresOffline = true;
-      this.db = createPlaceholderDrizzleDb();
-    }
+    this.postgres = new Pool({
+      connectionString: config.url,
+      max: 10,
+      connectionTimeoutMillis: 5_000,
+    });
+    this.db = drizzlePostgres(this.postgres);
   }
 
   private toPostgresSql(sql: string): string {
@@ -162,7 +159,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     sql: string,
     params: unknown[] = [],
   ): Promise<DatabaseQueryResult<T>> {
-    if (this.postgres && !this.postgresOffline) {
+    if (this.postgres) {
       const result: PgQueryResult = await this.postgres.query(
         this.toPostgresSql(sql),
         params,
@@ -176,7 +173,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
   async transaction<T>(work: (query: DatabaseQuery) => Promise<T>): Promise<T> {
-    if (this.postgres && !this.postgresOffline) {
+    if (this.postgres) {
       const client = await this.postgres.connect();
       const query: DatabaseQuery = async <Row>(
         sql: string,
@@ -227,9 +224,22 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     if (this.postgres) {
       try {
         await this.postgres.query('SELECT 1');
-      } catch {
-        console.warn('[AI Studio] Database not connected — using mock');
-        this.postgresOffline = true;
+        const schema = await this.postgres.query<{ table_name: string }>(
+          `SELECT table_name
+           FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+        );
+        assertPostgresSchema(schema.rows.map((row) => row.table_name));
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.startsWith('Production PostgreSQL schema is incomplete')
+        ) {
+          throw error;
+        }
+        throw new Error('Production PostgreSQL connection failed', {
+          cause: error,
+        });
       }
       return;
     }

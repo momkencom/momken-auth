@@ -35,6 +35,7 @@ The development launcher builds the API and starts it on port `3001`, then start
 ```bash
 pnpm test
 pnpm run test:e2e
+pnpm run test:postgres-migrations  # requires pg_virtualenv / PostgreSQL server binaries
 pnpm run typecheck
 pnpm run lint
 pnpm run build
@@ -43,4 +44,4 @@ pnpm audit
 
 ## Security status
 
-This repository is under active development and is not yet approved for production identity workloads. Before production use, complete the remaining release gates: distributed rate limiting, deployment-specific backup/restore and disaster-recovery drills, PostgreSQL migration verification, OAuth/OIDC conformance testing, threat modeling, and an independent security review. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are not yet implemented.
+This repository is under active development and is not yet approved for production identity workloads. Before production use, complete the remaining release gates: distributed rate limiting, deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC conformance testing, threat modeling, and an independent security review. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are not yet implemented.

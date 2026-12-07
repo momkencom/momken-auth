@@ -96,7 +96,7 @@ pnpm --filter @momken-auth/api db:migrate
 NODE_ENV=production DATABASE_URL=postgresql://user:password@host:5432/momken_auth pnpm --filter @momken-auth/api db:generate
 ```
 
-Migration `0005` creates the QR login session table for both dialects. PostgreSQL migrations have been generated but still require verification against a live PostgreSQL instance before production rollout.
+Migration `0005` creates the QR login session table for both dialects. PostgreSQL migrations are verified against an isolated PostgreSQL 17 cluster by `pnpm run test:postgres-migrations`. The test covers clean Drizzle installs, required tables/indexes/foreign keys, migration history, and timestamp-preserving upgrades. Run the same migration command against the production database as a deployment pre-step. API startup fails closed if PostgreSQL is unreachable or any required application table is missing.
 
 ## Environment
 
@@ -109,6 +109,7 @@ pnpm --filter @momken-auth/api typecheck
 pnpm --filter @momken-auth/api lint
 pnpm --filter @momken-auth/api test
 pnpm --filter @momken-auth/api test:e2e
+pnpm run test:postgres-migrations  # disposable PostgreSQL 17 cluster; requires pg_virtualenv
 pnpm --filter @momken-auth/api build
 pnpm --filter @momken-auth/admin typecheck
 pnpm --filter @momken-auth/admin lint
@@ -118,4 +119,4 @@ pnpm audit
 
 ## Remaining release gates
 
-Distributed rate limiting, deployment-specific backup/restore and disaster-recovery drills, live PostgreSQL migration verification, OAuth/OIDC conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are future work.
+Distributed rate limiting, deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are future work.

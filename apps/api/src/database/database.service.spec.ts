@@ -33,6 +33,19 @@ describe('DatabaseService', () => {
     await closeDatabase(database);
   });
 
+  it('fails production startup when PostgreSQL is unavailable instead of using a mock', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATABASE_URL = 'postgresql://invalid:invalid@127.0.0.1:1/momken_auth';
+    const database = new DatabaseService();
+    try {
+      await expect(database.onModuleInit()).rejects.toThrow(
+        'Production PostgreSQL connection failed',
+      );
+    } finally {
+      await closeDatabase(database);
+    }
+  });
+
   it('applies the QR login session migration to a fresh SQLite database', async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/momken-auth-qr-migration.sqlite';

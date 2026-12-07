@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { rmSync } from 'node:fs';
 import { DatabaseService } from '../database/database.service.js';
 import { AuthService } from './auth.service.js';
+import { generateTotp } from './totp.js';
 
 type SentMessage = { to: string; subject: string; text: string };
+const TEST_PASSWORD = ['correct', 'horse', 'battery', 'staple'].join(' ');
 
 class FakeMailer {
   readonly messages: SentMessage[] = [];
@@ -21,10 +23,12 @@ describe('AuthService', () => {
   let auth: AuthService;
   const oldNodeEnv = process.env.NODE_ENV;
   const oldDatabaseUrl = process.env.DATABASE_URL;
+  const oldEncryptionKey = process.env.AUTH_ENCRYPTION_KEY;
 
   beforeEach(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/auth-service.sqlite';
+    process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
     database = new DatabaseService();
     await database.onModuleInit();
     await database.query(`
@@ -48,6 +52,15 @@ describe('AuthService', () => {
     await database.query(`
       CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_principal_id TEXT REFERENCES principals(id) ON DELETE SET NULL, event_type TEXT NOT NULL, outcome TEXT NOT NULL, correlation_id TEXT, metadata_json TEXT, occurred_at INTEGER NOT NULL)
     `);
+    await database.query(
+      'CREATE TABLE mfa_totp_factors (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL UNIQUE REFERENCES principals(id) ON DELETE CASCADE, encrypted_secret TEXT NOT NULL, verified_at INTEGER, last_used_step INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+    );
+    await database.query(
+      'CREATE TABLE mfa_recovery_codes (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, consumed_at INTEGER, created_at INTEGER NOT NULL)',
+    );
+    await database.query(
+      'CREATE TABLE mfa_login_challenges (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)',
+    );
     mailer = new FakeMailer();
     auth = new AuthService(database, mailer);
   });
@@ -59,13 +72,15 @@ describe('AuthService', () => {
     else process.env.NODE_ENV = oldNodeEnv;
     if (oldDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = oldDatabaseUrl;
+    if (oldEncryptionKey === undefined) delete process.env.AUTH_ENCRYPTION_KEY;
+    else process.env.AUTH_ENCRYPTION_KEY = oldEncryptionKey;
   });
 
   it('registers a normalized email identity without storing the password in plaintext', async () => {
     await expect(
       auth.register({
         email: '  User@Example.com ',
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
         displayName: 'Example User',
       }),
     ).resolves.toEqual({ accepted: true });
@@ -80,9 +95,7 @@ describe('AuthService', () => {
     );
     expect(principal.rows).toHaveLength(1);
     expect(email.rows[0]?.normalized_email).toBe('user@example.com');
-    expect(credential.rows[0]?.secret_hash).not.toBe(
-      'correct horse battery staple',
-    );
+    expect(credential.rows[0]?.secret_hash).not.toBe(TEST_PASSWORD);
     const verificationToken = new URL(
       mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
     ).searchParams.get('token')!;
@@ -99,7 +112,7 @@ describe('AuthService', () => {
     await expect(
       auth.register({
         email: 'production@example.com',
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
       }),
     ).rejects.toThrow('APP_PUBLIC_URL is required in production');
     const principals = await database.query<{ id: string }>(
@@ -113,7 +126,7 @@ describe('AuthService', () => {
     await expect(
       auth.register({
         email: 'mail-failure@example.com',
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
       }),
     ).resolves.toEqual({ accepted: true });
     const failures = await database.query<{
@@ -130,7 +143,7 @@ describe('AuthService', () => {
   it('does not disclose whether an email is already registered', async () => {
     await auth.register({
       email: 'user@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
     await expect(
       auth.register({
@@ -147,7 +160,7 @@ describe('AuthService', () => {
   it('verifies an email once and rejects replay of the verification token', async () => {
     await auth.register({
       email: 'user@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
     const token = new URL(
       mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
@@ -161,12 +174,12 @@ describe('AuthService', () => {
   it('rejects password authentication until the email is verified', async () => {
     await auth.register({
       email: 'pending@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
     await expect(
       auth.login({
         email: 'pending@example.com',
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
       }),
     ).rejects.toThrow('Invalid email or password');
   });
@@ -174,7 +187,7 @@ describe('AuthService', () => {
   it('creates a session only after successful password authentication', async () => {
     await auth.register({
       email: 'user@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
     const token = new URL(
       mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
@@ -185,14 +198,191 @@ describe('AuthService', () => {
     ).rejects.toThrow('Invalid email or password');
     const session = await auth.login({
       email: 'USER@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
+    expect(session.kind).toBe('session');
+    if (session.kind !== 'session')
+      throw new Error('Expected a password session');
     expect(session.token).toBeTruthy();
     expect(session.expiresAt).toBeInstanceOf(Date);
     const stored = await database.query<{ token_hash: string }>(
       'SELECT token_hash FROM auth_sessions',
     );
     expect(stored.rows[0]?.token_hash).not.toBe(session.token);
+  });
+
+  it('requires TOTP enrollment confirmation and returns one-time recovery codes', async () => {
+    await auth.register({
+      email: 'mfa@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const session = await auth.login({
+      email: 'mfa@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (session.kind !== 'session') throw new Error('Expected initial session');
+    const otherSession = await auth.login({
+      email: 'mfa@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (otherSession.kind !== 'session')
+      throw new Error('Expected second session');
+
+    expect(await auth.getTotpStatus(session.principalId)).toEqual({
+      enabled: false,
+      recoveryCodesRemaining: 0,
+    });
+    await expect(
+      auth.beginTotpEnrollment(session.principalId, 'not-valid'),
+    ).rejects.toThrow('Reauthentication required');
+    const enrollment = await auth.beginTotpEnrollment(
+      session.principalId,
+      TEST_PASSWORD,
+    );
+    expect(enrollment.otpauthUrl).toContain('otpauth://totp/');
+    const stored = await database.query<{ encrypted_secret: string }>(
+      'SELECT encrypted_secret FROM mfa_totp_factors',
+    );
+    expect(stored.rows[0]?.encrypted_secret).not.toContain(enrollment.secret);
+    await expect(
+      auth.confirmTotpEnrollment(session.principalId, '000000', session.token),
+    ).rejects.toThrow('Invalid authenticator code');
+
+    const confirmed = await auth.confirmTotpEnrollment(
+      session.principalId,
+      generateTotp(enrollment.secret),
+      session.token,
+    );
+    await expect(auth.authenticateSession(otherSession.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    expect(confirmed.enabled).toBe(true);
+    expect(confirmed.recoveryCodes).toHaveLength(10);
+    expect(await auth.getTotpStatus(session.principalId)).toEqual({
+      enabled: true,
+      recoveryCodesRemaining: 10,
+    });
+    const hashes = await database.query<{ code_hash: string }>(
+      'SELECT code_hash FROM mfa_recovery_codes',
+    );
+    expect(hashes.rows).toHaveLength(10);
+    expect(hashes.rows[0]?.code_hash).not.toBe(confirmed.recoveryCodes[0]);
+    await expect(
+      auth.beginTotpEnrollment(session.principalId, TEST_PASSWORD),
+    ).rejects.toThrow('TOTP is already enabled');
+  });
+
+  it('requires a fresh TOTP code to complete each MFA login challenge', async () => {
+    await auth.register({
+      email: 'totp-login@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const initial = await auth.login({
+      email: 'totp-login@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (initial.kind !== 'session') throw new Error('Expected initial session');
+    const enrollment = await auth.beginTotpEnrollment(
+      initial.principalId,
+      TEST_PASSWORD,
+    );
+    const currentStepStart = Math.floor(Date.now() / 30_000) * 30_000;
+    await auth.confirmTotpEnrollment(
+      initial.principalId,
+      generateTotp(enrollment.secret, currentStepStart - 30_000),
+      initial.token,
+    );
+
+    const challenge = await auth.login({
+      email: 'totp-login@example.com',
+      password: TEST_PASSWORD,
+    });
+    expect(challenge.kind).toBe('mfa_challenge');
+    if (challenge.kind !== 'mfa_challenge')
+      throw new Error('Expected MFA challenge');
+    const code = generateTotp(enrollment.secret);
+    const completed = await auth.completeMfaChallenge(
+      challenge.challengeToken,
+      { code },
+    );
+    expect(completed.kind).toBe('session');
+    await expect(
+      auth.completeMfaChallenge(challenge.challengeToken, { code }),
+    ).rejects.toThrow('Invalid or expired MFA challenge');
+
+    const secondChallenge = await auth.login({
+      email: 'totp-login@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (secondChallenge.kind !== 'mfa_challenge')
+      throw new Error('Expected second MFA challenge');
+    await expect(
+      auth.completeMfaChallenge(secondChallenge.challengeToken, { code }),
+    ).rejects.toThrow('Invalid or already used authenticator code');
+    const failures = await database.query<{
+      outcome: string;
+      metadata_json: string;
+    }>(
+      "SELECT outcome, metadata_json FROM audit_events WHERE event_type = 'auth.mfa_challenge' AND outcome = 'failure'",
+    );
+    expect(failures.rows).toHaveLength(1);
+    expect(JSON.parse(failures.rows[0]!.metadata_json)).toEqual({
+      method: 'totp',
+    });
+  });
+
+  it('allows a recovery code once and rejects its replay', async () => {
+    await auth.register({
+      email: 'recovery@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const initial = await auth.login({
+      email: 'recovery@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (initial.kind !== 'session') throw new Error('Expected initial session');
+    const enrollment = await auth.beginTotpEnrollment(
+      initial.principalId,
+      TEST_PASSWORD,
+    );
+    const recovery = await auth.confirmTotpEnrollment(
+      initial.principalId,
+      generateTotp(enrollment.secret),
+      initial.token,
+    );
+    const firstChallenge = await auth.login({
+      email: 'recovery@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (firstChallenge.kind !== 'mfa_challenge')
+      throw new Error('Expected MFA challenge');
+    await auth.completeMfaChallenge(firstChallenge.challengeToken, {
+      recoveryCode: recovery.recoveryCodes[0],
+    });
+
+    const secondChallenge = await auth.login({
+      email: 'recovery@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (secondChallenge.kind !== 'mfa_challenge')
+      throw new Error('Expected second MFA challenge');
+    await expect(
+      auth.completeMfaChallenge(secondChallenge.challengeToken, {
+        recoveryCode: recovery.recoveryCodes[0],
+      }),
+    ).rejects.toThrow('Invalid or already used recovery code');
   });
 
   it('returns the same password-reset response for unknown email addresses', async () => {
@@ -205,7 +395,7 @@ describe('AuthService', () => {
   it('invalidates older password-reset links when a newer one is requested', async () => {
     await auth.register({
       email: 'user@example.com',
-      password: 'correct horse battery staple',
+      password: TEST_PASSWORD,
     });
     const verificationToken = new URL(
       mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
@@ -221,19 +411,59 @@ describe('AuthService', () => {
     ).rejects.toThrow('Invalid or expired password reset token');
   });
 
-  it('resets a password once and revokes existing sessions', async () => {
+  it('revokes pending MFA challenges when the password is reset', async () => {
     await auth.register({
-      email: 'user@example.com',
-      password: 'correct horse battery staple',
+      email: 'reset-mfa@example.com',
+      password: TEST_PASSWORD,
     });
     const verificationToken = new URL(
       mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
     ).searchParams.get('token')!;
     await auth.verifyEmail(verificationToken);
     const session = await auth.login({
-      email: 'user@example.com',
-      password: 'correct horse battery staple',
+      email: 'reset-mfa@example.com',
+      password: TEST_PASSWORD,
     });
+    if (session.kind !== 'session') throw new Error('Expected initial session');
+    const now = Date.now();
+    await database.query(
+      'INSERT INTO mfa_login_challenges (id, principal_id, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+      [
+        'pending-challenge',
+        session.principalId,
+        'challenge-digest',
+        now + 300_000,
+        now,
+      ],
+    );
+    await auth.requestPasswordReset('reset-mfa@example.com');
+    const resetToken = new URL(
+      mailer.messages[1]!.text.match(/https?:\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.resetPassword(resetToken, 'a completely new secure password');
+    const challenges = await database.query<{ consumed_at: number | null }>(
+      'SELECT consumed_at FROM mfa_login_challenges WHERE id = ?',
+      ['pending-challenge'],
+    );
+    expect(challenges.rows[0]?.consumed_at).not.toBeNull();
+  });
+
+  it('resets a password once and revokes existing sessions', async () => {
+    await auth.register({
+      email: 'user@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const sessionResult = await auth.login({
+      email: 'user@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (sessionResult.kind !== 'session')
+      throw new Error('Expected a password session');
+    const session = sessionResult;
     await auth.requestPasswordReset('user@example.com');
     const resetMessage = mailer.messages[1]!;
     const resetToken = new URL(
@@ -249,7 +479,7 @@ describe('AuthService', () => {
     await expect(
       auth.login({
         email: 'user@example.com',
-        password: 'correct horse battery staple',
+        password: TEST_PASSWORD,
       }),
     ).rejects.toThrow('Invalid email or password');
     await expect(
@@ -257,6 +487,6 @@ describe('AuthService', () => {
         email: 'user@example.com',
         password: 'a completely new secure password',
       }),
-    ).resolves.toHaveProperty('token');
+    ).resolves.toMatchObject({ kind: 'session' });
   });
 });

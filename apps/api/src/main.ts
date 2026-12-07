@@ -6,8 +6,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
+import { validateEncryptionKey } from './auth/secret-vault.js';
 
 async function bootstrap(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') validateEncryptionKey();
   const app = await NestFactory.create(AppModule);
   app.use(
     helmet({

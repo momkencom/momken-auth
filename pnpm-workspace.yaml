@@ -5,3 +5,7 @@ packages:
 allowBuilds:
   argon2: true
   esbuild: true
+
+overrides:
+  esbuild@0.18.20: 0.25.12
+  minimatch@11.0.9: 11.0.10

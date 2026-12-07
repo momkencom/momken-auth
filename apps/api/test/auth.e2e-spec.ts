@@ -9,6 +9,7 @@ import { AppModule } from './../src/app.module.js';
 import { DatabaseService } from './../src/database/database.service.js';
 import { AUTH_MAILER } from './../src/auth/auth.tokens.js';
 import type { OutgoingEmail } from './../src/auth/email.service.js';
+import { generateTotp } from './../src/auth/totp.js';
 
 class FakeMailer {
   readonly messages: OutgoingEmail[] = [];
@@ -22,10 +23,12 @@ describe('Authentication API (e2e)', () => {
   let mailer: FakeMailer;
   const previousNodeEnv = process.env.NODE_ENV;
   const previousDatabaseUrl = process.env.DATABASE_URL;
+  const previousEncryptionKey = process.env.AUTH_ENCRYPTION_KEY;
 
   beforeEach(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/auth-api-e2e.sqlite';
+    process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 13).toString('base64');
     mailer = new FakeMailer();
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -68,6 +71,15 @@ describe('Authentication API (e2e)', () => {
     await database.query(
       'CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_principal_id TEXT REFERENCES principals(id) ON DELETE SET NULL, event_type TEXT NOT NULL, outcome TEXT NOT NULL, correlation_id TEXT, metadata_json TEXT, occurred_at INTEGER NOT NULL)',
     );
+    await database.query(
+      'CREATE TABLE mfa_totp_factors (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL UNIQUE REFERENCES principals(id) ON DELETE CASCADE, encrypted_secret TEXT NOT NULL, verified_at INTEGER, last_used_step INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+    );
+    await database.query(
+      'CREATE TABLE mfa_recovery_codes (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, consumed_at INTEGER, created_at INTEGER NOT NULL)',
+    );
+    await database.query(
+      'CREATE TABLE mfa_login_challenges (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)',
+    );
   });
 
   afterEach(async () => {
@@ -77,6 +89,9 @@ describe('Authentication API (e2e)', () => {
     else process.env.NODE_ENV = previousNodeEnv;
     if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousDatabaseUrl;
+    if (previousEncryptionKey === undefined)
+      delete process.env.AUTH_ENCRYPTION_KEY;
+    else process.env.AUTH_ENCRYPTION_KEY = previousEncryptionKey;
   });
 
   it('registers, verifies, signs in with an HttpOnly cookie, and logs out', async () => {
@@ -129,6 +144,97 @@ describe('Authentication API (e2e)', () => {
       .get('/v1/auth/me')
       .set('Cookie', cookie!.split(';')[0]!)
       .expect(401);
+  });
+
+  it('enrolls TOTP and requires a second factor before issuing the next session', async () => {
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'mfa@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(202);
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\S+/)![0],
+    ).searchParams.get('token');
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-email')
+      .send({ token: verificationToken })
+      .expect(200);
+    const initialLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        email: 'mfa@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(200);
+    const initialSetCookie = initialLogin.headers['set-cookie'];
+    const initialCookie = Array.isArray(initialSetCookie)
+      ? initialSetCookie[0]
+      : initialSetCookie;
+    const cookieHeader = initialCookie!.split(';')[0]!;
+
+    await request(app.getHttpServer())
+      .get('/v1/auth/mfa/totp/status')
+      .set('Cookie', cookieHeader)
+      .expect(200)
+      .expect({ enabled: false, recoveryCodesRemaining: 0 });
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/mfa/totp/enroll')
+      .set('Cookie', cookieHeader)
+      .send({ currentPassword: 'not-the-current-password' })
+      .expect(401);
+
+    const enrollment = await request(app.getHttpServer())
+      .post('/v1/auth/mfa/totp/enroll')
+      .set('Cookie', cookieHeader)
+      .send({ currentPassword: 'a sufficiently long password' })
+      .expect(200);
+    expect(enrollment.body.otpauthUrl).toContain('otpauth://totp/');
+    const currentStepStart = Math.floor(Date.now() / 30_000) * 30_000;
+    const enrollmentCode = generateTotp(
+      enrollment.body.secret,
+      currentStepStart - 30_000,
+    );
+    const confirmation = await request(app.getHttpServer())
+      .post('/v1/auth/mfa/totp/confirm')
+      .set('Cookie', cookieHeader)
+      .send({ code: enrollmentCode })
+      .expect(200);
+    expect(confirmation.body.enabled).toBe(true);
+    expect(confirmation.body.recoveryCodes).toHaveLength(10);
+    await request(app.getHttpServer())
+      .get('/v1/auth/mfa/totp/status')
+      .set('Cookie', cookieHeader)
+      .expect(200)
+      .expect({ enabled: true, recoveryCodesRemaining: 10 });
+
+    const secondLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        email: 'mfa@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(200);
+    expect(secondLogin.body.mfaRequired).toBe(true);
+    expect(secondLogin.headers['set-cookie']).toBeUndefined();
+    const challenge = await request(app.getHttpServer())
+      .post('/v1/auth/mfa/totp/challenge')
+      .send({
+        challengeToken: secondLogin.body.challengeToken,
+        code: generateTotp(enrollment.body.secret),
+      })
+      .expect(200);
+    expect(challenge.body.authenticated).toBe(true);
+    const secondSetCookie = challenge.headers['set-cookie'];
+    const secondCookie = Array.isArray(secondSetCookie)
+      ? secondSetCookie[0]
+      : secondSetCookie;
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', secondCookie!.split(';')[0]!)
+      .expect(200);
   });
 
   it('rejects weak passwords and unknown DTO properties', async () => {

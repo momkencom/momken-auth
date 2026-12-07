@@ -84,3 +84,37 @@ export const authSessions = pgTable('auth_sessions', {
   revokedAt: bigint('revoked_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
+
+export const mfaTotpFactors = pgTable('mfa_totp_factors', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .unique()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  encryptedSecret: text('encrypted_secret').notNull(),
+  verifiedAt: bigint('verified_at', { mode: 'number' }),
+  lastUsedStep: bigint('last_used_step', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+});
+
+export const mfaRecoveryCodes = pgTable('mfa_recovery_codes', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull().unique(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});
+
+export const mfaLoginChallenges = pgTable('mfa_login_challenges', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});

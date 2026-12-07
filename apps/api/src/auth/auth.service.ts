@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -9,10 +10,14 @@ import { argon2id, hash, verify, type HashOptions } from 'argon2';
 import { DatabaseService } from '../database/database.service.js';
 import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
+import { base32Encode, verifyTotp } from './totp.js';
+import { decryptSecret, encryptSecret } from './secret-vault.js';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MFA_RECOVERY_CODE_COUNT = 10;
 const ARGON2_OPTIONS: HashOptions = {
   type: argon2id,
   memoryCost: 19456,
@@ -28,6 +33,18 @@ type RegistrationInput = {
 };
 
 type LoginInput = { email: string; password: string };
+type SessionResult = {
+  kind: 'session';
+  token: string;
+  expiresAt: Date;
+  principalId: string;
+};
+type MfaChallengeResult = {
+  kind: 'mfa_challenge';
+  challengeToken: string;
+  expiresAt: Date;
+};
+type LoginResult = SessionResult | MfaChallengeResult;
 
 type PrincipalRow = {
   id: string;
@@ -193,9 +210,7 @@ export class AuthService {
     return { verified: true };
   }
 
-  async login(
-    input: LoginInput,
-  ): Promise<{ token: string; expiresAt: Date; principalId: string }> {
+  async login(input: LoginInput): Promise<LoginResult> {
     const email = normalizeEmail(input.email);
     const lookup = await this.database.query<PrincipalRow>(
       `SELECT p.id, p.status, c.secret_hash, e.verified_at
@@ -222,28 +237,329 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
+    const factors = await this.database.query<{ id: string }>(
+      'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+      [principal.id],
+    );
+    if (factors.rows.length > 0) {
+      const challengeToken = createOpaqueToken();
+      const now = Date.now();
+      const expiresAt = now + MFA_CHALLENGE_TTL_MS;
+      await this.database.transaction(async (query) => {
+        await query(
+          'INSERT INTO mfa_login_challenges (id, principal_id, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+          [randomUUID(), principal.id, digest(challengeToken), expiresAt, now],
+        );
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            principal.id,
+            'auth.mfa_challenge',
+            'pending',
+            JSON.stringify({ factor: 'totp' }),
+            now,
+          ],
+        );
+      });
+      return {
+        kind: 'mfa_challenge',
+        challengeToken,
+        expiresAt: new Date(expiresAt),
+      };
+    }
+
+    return this.issueSession(principal.id, 'password');
+  }
+
+  async getTotpStatus(
+    principalId: string,
+  ): Promise<{ enabled: boolean; recoveryCodesRemaining: number }> {
+    const factors = await this.database.query<{ verified_at: number | null }>(
+      'SELECT verified_at FROM mfa_totp_factors WHERE principal_id = ? LIMIT 1',
+      [principalId],
+    );
+    const enabled =
+      factors.rows[0]?.verified_at !== null &&
+      factors.rows[0]?.verified_at !== undefined;
+    if (!enabled) return { enabled: false, recoveryCodesRemaining: 0 };
+    const recovery = await this.database.query<{ count: number }>(
+      'SELECT COUNT(*) AS count FROM mfa_recovery_codes WHERE principal_id = ? AND consumed_at IS NULL',
+      [principalId],
+    );
+    return {
+      enabled: true,
+      recoveryCodesRemaining: recovery.rows[0]?.count ?? 0,
+    };
+  }
+
+  async beginTotpEnrollment(
+    principalId: string,
+    currentPassword: string,
+  ): Promise<{ secret: string; otpauthUrl: string }> {
+    const credentials = await this.database.query<{ secret_hash: string }>(
+      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+      [principalId],
+    );
+    const credential = credentials.rows[0];
+    if (
+      !credential ||
+      !(await verify(credential.secret_hash, currentPassword).catch(
+        () => false,
+      ))
+    ) {
+      throw new UnauthorizedException('Reauthentication required');
+    }
+    const existing = await this.database.query<{ verified_at: number | null }>(
+      'SELECT verified_at FROM mfa_totp_factors WHERE principal_id = ? LIMIT 1',
+      [principalId],
+    );
+    if (
+      existing.rows[0]?.verified_at !== null &&
+      existing.rows[0]?.verified_at !== undefined
+    ) {
+      throw new ConflictException('TOTP is already enabled');
+    }
+
+    const secret = base32Encode(randomBytes(20));
+    const now = Date.now();
+    await this.database.query(
+      `INSERT INTO mfa_totp_factors (id, principal_id, encrypted_secret, verified_at, last_used_step, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, NULL, ?, ?)
+       ON CONFLICT(principal_id) DO UPDATE SET encrypted_secret = excluded.encrypted_secret, verified_at = NULL, last_used_step = NULL, updated_at = excluded.updated_at`,
+      [randomUUID(), principalId, encryptSecret(secret), now, now],
+    );
+    await this.database.query(
+      'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+      [
+        randomUUID(),
+        principalId,
+        'auth.mfa_enrollment_started',
+        'pending',
+        JSON.stringify({ factor: 'totp' }),
+        now,
+      ],
+    );
+    const label = encodeURIComponent(`Momken Auth:${principalId}`);
+    const issuer = encodeURIComponent('Momken Auth');
+    const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+    return { secret, otpauthUrl };
+  }
+
+  async confirmTotpEnrollment(
+    principalId: string,
+    code: string,
+    currentSessionToken: string,
+  ): Promise<{ enabled: true; recoveryCodes: string[] }> {
+    const factors = await this.database.query<{
+      id: string;
+      encrypted_secret: string;
+    }>(
+      'SELECT id, encrypted_secret FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NULL LIMIT 1',
+      [principalId],
+    );
+    const factor = factors.rows[0];
+    if (!factor)
+      throw new UnprocessableEntityException('No pending TOTP enrollment');
+    const secret = decryptSecret(factor.encrypted_secret);
+    const verified = verifyTotp(secret, code);
+    if (!verified.valid)
+      throw new UnauthorizedException('Invalid authenticator code');
+
+    const recoveryCodes = Array.from({ length: MFA_RECOVERY_CODE_COUNT }, () =>
+      randomBytes(10).toString('hex').toUpperCase(),
+    );
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      const confirmed = await query(
+        'UPDATE mfa_totp_factors SET verified_at = ?, last_used_step = ?, updated_at = ? WHERE id = ? AND verified_at IS NULL',
+        [now, verified.step, now, factor.id],
+      );
+      if (confirmed.rowCount !== 1)
+        throw new ConflictException('TOTP enrollment has changed');
+      for (const recoveryCode of recoveryCodes) {
+        await query(
+          'INSERT INTO mfa_recovery_codes (id, principal_id, code_hash, consumed_at, created_at) VALUES (?, ?, ?, NULL, ?)',
+          [randomUUID(), principalId, digest(recoveryCode), now],
+        );
+      }
+      await query(
+        'UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL AND token_hash <> ?',
+        [now, principalId, digest(currentSessionToken)],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.mfa_enabled',
+          'success',
+          JSON.stringify({
+            factor: 'totp',
+            recoveryCodeCount: recoveryCodes.length,
+            otherSessionsRevoked: true,
+          }),
+          now,
+        ],
+      );
+    });
+    return { enabled: true, recoveryCodes };
+  }
+
+  async completeMfaChallenge(
+    challengeToken: string,
+    input: { code?: string; recoveryCode?: string },
+  ): Promise<SessionResult> {
+    if (Boolean(input.code) === Boolean(input.recoveryCode)) {
+      throw new UnprocessableEntityException('Provide exactly one MFA code');
+    }
+    const now = Date.now();
+    const challenges = await this.database.query<{
+      id: string;
+      principal_id: string;
+    }>(
+      'SELECT id, principal_id FROM mfa_login_challenges WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ? LIMIT 1',
+      [digest(challengeToken), now],
+    );
+    const challenge = challenges.rows[0];
+    if (!challenge)
+      throw new UnauthorizedException('Invalid or expired MFA challenge');
+
+    let totpStep: number | undefined;
+    if (input.code) {
+      const factors = await this.database.query<{
+        encrypted_secret: string;
+        last_used_step: number | null;
+      }>(
+        'SELECT encrypted_secret, last_used_step FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+        [challenge.principal_id],
+      );
+      const factor = factors.rows[0];
+      if (!factor) {
+        await this.recordMfaFailure(challenge.principal_id, 'totp');
+        throw new UnauthorizedException('MFA factor is unavailable');
+      }
+      const result = verifyTotp(
+        decryptSecret(factor.encrypted_secret),
+        input.code,
+        now,
+      );
+      if (
+        !result.valid ||
+        (factor.last_used_step !== null && result.step <= factor.last_used_step)
+      ) {
+        await this.recordMfaFailure(challenge.principal_id, 'totp');
+        throw new UnauthorizedException(
+          'Invalid or already used authenticator code',
+        );
+      }
+      totpStep = result.step;
+    }
+
+    const sessionToken = createOpaqueToken();
+    const expiresAt = now + SESSION_TTL_MS;
+    try {
+      await this.database.transaction(async (query) => {
+        if (input.recoveryCode) {
+          const consumedCode = await query(
+            'UPDATE mfa_recovery_codes SET consumed_at = ? WHERE principal_id = ? AND code_hash = ? AND consumed_at IS NULL',
+            [
+              now,
+              challenge.principal_id,
+              digest(input.recoveryCode.trim().toUpperCase()),
+            ],
+          );
+          if (consumedCode.rowCount !== 1)
+            throw new UnauthorizedException(
+              'Invalid or already used recovery code',
+            );
+        } else {
+          const updatedFactor = await query(
+            'UPDATE mfa_totp_factors SET last_used_step = ?, updated_at = ? WHERE principal_id = ? AND verified_at IS NOT NULL AND (last_used_step IS NULL OR last_used_step < ?)',
+            [totpStep, now, challenge.principal_id, totpStep],
+          );
+          if (updatedFactor.rowCount !== 1)
+            throw new UnauthorizedException(
+              'Authenticator code has already been used',
+            );
+        }
+        const consumedChallenge = await query(
+          'UPDATE mfa_login_challenges SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND expires_at > ?',
+          [now, challenge.id, now],
+        );
+        if (consumedChallenge.rowCount !== 1)
+          throw new UnauthorizedException(
+            'MFA challenge has already been used',
+          );
+        await query(
+          'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+          [
+            randomUUID(),
+            challenge.principal_id,
+            digest(sessionToken),
+            expiresAt,
+            now,
+          ],
+        );
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            challenge.principal_id,
+            'auth.login',
+            'success',
+            JSON.stringify({
+              method: input.code ? 'password_totp' : 'password_recovery_code',
+            }),
+            now,
+          ],
+        );
+      });
+    } catch (error) {
+      await this.recordMfaFailure(
+        challenge.principal_id,
+        input.code ? 'totp' : 'recovery_code',
+      );
+      throw error;
+    }
+    return {
+      kind: 'session',
+      token: sessionToken,
+      expiresAt: new Date(expiresAt),
+      principalId: challenge.principal_id,
+    };
+  }
+
+  private async issueSession(
+    principalId: string,
+    method: string,
+  ): Promise<SessionResult> {
     const token = createOpaqueToken();
     const now = Date.now();
     const expiresAt = now + SESSION_TTL_MS;
     await this.database.transaction(async (query) => {
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
-        [randomUUID(), principal.id, digest(token), expiresAt, now],
+        [randomUUID(), principalId, digest(token), expiresAt, now],
       );
       await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
         [
           randomUUID(),
-          principal.id,
+          principalId,
           'auth.login',
           'success',
-          JSON.stringify({ method: 'password' }),
+          JSON.stringify({ method }),
           now,
         ],
       );
     });
-
-    return { token, expiresAt: new Date(expiresAt), principalId: principal.id };
+    return {
+      kind: 'session',
+      token,
+      expiresAt: new Date(expiresAt),
+      principalId,
+    };
   }
 
   async requestPasswordReset(emailInput: string): Promise<{ accepted: true }> {
@@ -328,6 +644,10 @@ export class AuthService {
         [now, record.principal_id],
       );
       await query(
+        'UPDATE mfa_login_challenges SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
+        [now, record.principal_id],
+      );
+      await query(
         'UPDATE password_reset_tokens SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
         [now, record.principal_id],
       );
@@ -369,6 +689,23 @@ export class AuthService {
     await this.database.query(
       'UPDATE auth_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL',
       [Date.now(), digest(token)],
+    );
+  }
+
+  private async recordMfaFailure(
+    principalId: string,
+    method: string,
+  ): Promise<void> {
+    await this.database.query(
+      'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+      [
+        randomUUID(),
+        principalId,
+        'auth.mfa_challenge',
+        'failure',
+        JSON.stringify({ method }),
+        Date.now(),
+      ],
     );
   }
 

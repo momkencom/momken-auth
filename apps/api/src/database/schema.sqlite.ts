@@ -87,3 +87,37 @@ export const authSessions = sqliteTable('auth_sessions', {
   revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
+
+export const mfaTotpFactors = sqliteTable('mfa_totp_factors', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .unique()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  encryptedSecret: text('encrypted_secret').notNull(),
+  verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }),
+  lastUsedStep: integer('last_used_step'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const mfaRecoveryCodes = sqliteTable('mfa_recovery_codes', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull().unique(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const mfaLoginChallenges = sqliteTable('mfa_login_challenges', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});

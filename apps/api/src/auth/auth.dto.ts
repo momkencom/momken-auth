@@ -57,3 +57,36 @@ export class PasswordResetDto {
   @MaxLength(128)
   newPassword!: string;
 }
+
+export class TotpCodeDto {
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  code!: string;
+}
+
+export class MfaChallengeDto {
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  challengeToken!: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(20)
+  @MaxLength(20)
+  recoveryCode?: string;
+}
+
+export class TotpEnrollDto {
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  currentPassword!: string;
+}

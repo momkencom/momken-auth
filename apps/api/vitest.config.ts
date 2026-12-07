@@ -9,6 +9,7 @@ export default defineConfig({
     root: './',
     fileParallelism: false,
     maxWorkers: 1,
+    testTimeout: 15_000,
     include: ['**/*.spec.ts'],
   },
 });

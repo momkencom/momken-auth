@@ -30,8 +30,8 @@ BEGIN
   SELECT count(*) INTO app_tables
   FROM information_schema.tables
   WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
-  IF app_tables <> 17 THEN
-    RAISE EXCEPTION 'Expected 17 application tables after migration, found %', app_tables;
+  IF app_tables <> 19 THEN
+    RAISE EXCEPTION 'Expected 19 application tables after migration, found %', app_tables;
   END IF;
 
   SELECT count(*) INTO qr_columns
@@ -44,17 +44,20 @@ BEGIN
   SELECT count(*) INTO foreign_keys
   FROM information_schema.table_constraints
   WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY';
-  IF foreign_keys <> 15 THEN
-    RAISE EXCEPTION 'Expected 15 foreign keys, found %', foreign_keys;
+  IF foreign_keys <> 17 THEN
+    RAISE EXCEPTION 'Expected 17 foreign keys, found %', foreign_keys;
   END IF;
 
   IF to_regclass('public.signing_keys_single_active') IS NULL THEN
     RAISE EXCEPTION 'Missing single-active signing-key index';
   END IF;
+  IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing passkey principal lookup index';
+  END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 7 THEN
-    RAISE EXCEPTION 'Expected 7 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 9 THEN
+    RAISE EXCEPTION 'Expected 9 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -112,7 +115,7 @@ INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, occurred_
 VALUES ('migration-audit', 'migration-principal', 'migration.test', 'success',
         TIMESTAMPTZ '2025-01-02 03:04:05+00');
 SQL
-for migration in apps/api/drizzle/postgres/000{1,2,3,4,5}_*.sql; do
+for migration in apps/api/drizzle/postgres/000{1,2,3,4,5,6,7,8}_*.sql; do
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
 done
 
@@ -144,6 +147,12 @@ BEGIN
   END IF;
   IF (SELECT occurred_at FROM audit_events WHERE id = 'migration-audit') <> expected_epoch THEN
     RAISE EXCEPTION 'Audit timestamp conversion lost precision or changed value';
+  END IF;
+  IF to_regclass('public.passkey_credentials') IS NULL OR to_regclass('public.passkey_challenges') IS NULL THEN
+    RAISE EXCEPTION 'Passkey tables missing after additive upgrade migrations';
+  END IF;
+  IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
+    RAISE EXCEPTION 'Passkey principal index missing after upgrade';
   END IF;
 END $$;
 SQL

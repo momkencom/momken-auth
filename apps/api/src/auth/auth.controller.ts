@@ -21,6 +21,13 @@ import {
   SESSION_COOKIE,
 } from './admin.guard.js';
 import { AuthService } from './auth.service.js';
+import { PasskeyService } from '../passkeys/passkey.service.js';
+import {
+  PasskeyAuthenticationFinishDto,
+  PasskeyRegistrationFinishDto,
+  PasskeyRegistrationOptionsDto,
+  PasskeyRevokeDto,
+} from '../passkeys/passkey.dto.js';
 import {
   AdminBootstrapDto,
   ChangePasswordDto,
@@ -44,7 +51,10 @@ const COOKIE_PATH = '/v1';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly passkeys: PasskeyService,
+  ) {}
 
   @Get('admin/bootstrap')
   getAdminBootstrapStatus() {
@@ -130,10 +140,7 @@ export class AuthController {
   }
 
   @Get('qr/inspect')
-  async inspectQrLogin(
-    @Req() request: Request,
-    @Query('code') code?: string,
-  ) {
+  async inspectQrLogin(@Req() request: Request, @Query('code') code?: string) {
     await this.requireSession(request);
     if (!code || code.length < 32 || code.length > 128) {
       throw new BadRequestException('Valid QR sign-in code is required');
@@ -144,10 +151,7 @@ export class AuthController {
   @Post('qr/approve')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
-  async approveQrLogin(
-    @Req() request: Request,
-    @Body() body: QrLoginCodeDto,
-  ) {
+  async approveQrLogin(@Req() request: Request, @Body() body: QrLoginCodeDto) {
     const { principalId } = await this.requireSession(request);
     return this.auth.approveQrLogin(principalId, body.code);
   }
@@ -158,6 +162,78 @@ export class AuthController {
   async denyQrLogin(@Req() request: Request, @Body() body: QrLoginCodeDto) {
     const { principalId } = await this.requireSession(request);
     return this.auth.denyQrLogin(principalId, body.code);
+  }
+
+  @Post('passkeys/registration/options')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async beginPasskeyRegistration(
+    @Req() request: Request,
+    @Body() body: PasskeyRegistrationOptionsDto,
+  ) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.beginRegistration(principalId, body.currentPassword);
+  }
+
+  @Post('passkeys/registration/verify')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.CREATED)
+  async finishPasskeyRegistration(
+    @Req() request: Request,
+    @Body() body: PasskeyRegistrationFinishDto,
+  ) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.finishRegistration(
+      principalId,
+      body.challengeId,
+      body.response,
+      body.name,
+    );
+  }
+
+  @Post('passkeys/authentication/options')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  beginPasskeyAuthentication() {
+    return this.passkeys.beginAuthentication();
+  }
+
+  @Post('passkeys/authentication/verify')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async finishPasskeyAuthentication(
+    @Req() request: Request,
+    @Body() body: PasskeyAuthenticationFinishDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const session = await this.passkeys.finishAuthentication(
+      body.challengeId,
+      body.response,
+    );
+    this.setSessionCookie(request, response, session.token, session.expiresAt);
+    return { authenticated: true, expiresAt: session.expiresAt };
+  }
+
+  @Get('passkeys')
+  async listPasskeys(@Req() request: Request) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.listCredentials(principalId);
+  }
+
+  @Post('passkeys/:credentialId/revoke')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async revokePasskey(
+    @Req() request: Request,
+    @Param('credentialId') credentialId: string,
+    @Body() body: PasskeyRevokeDto,
+  ) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.removeCredential(
+      principalId,
+      credentialId,
+      body.currentPassword,
+    );
   }
 
   @Get('mfa/totp/status')

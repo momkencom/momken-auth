@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  index,
   integer,
   sqliteTable,
   text,
@@ -221,4 +222,40 @@ export const rateLimitBuckets = sqliteTable('rate_limit_buckets', {
   totalHits: integer('total_hits').notNull(),
   expiresAt: integer('expires_at').notNull(),
   blockedUntil: integer('blocked_until').notNull().default(0),
+});
+
+export const passkeyCredentials = sqliteTable(
+  'passkey_credentials',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    deviceType: text('device_type').notNull(),
+    backedUp: integer('backed_up', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    name: text('name').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [
+    index('passkey_credentials_principal_id_idx').on(table.principalId),
+  ],
+);
+
+export const passkeyChallenges = sqliteTable('passkey_challenges', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id').references(() => principals.id, {
+    onDelete: 'cascade',
+  }),
+  challengeHash: text('challenge_hash').notNull(),
+  challengeType: text('challenge_type').notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });

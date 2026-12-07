@@ -1,0 +1,1 @@
+CREATE INDEX "passkey_credentials_principal_id_idx" ON "passkey_credentials" USING btree ("principal_id");

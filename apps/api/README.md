@@ -43,6 +43,18 @@ The development launcher starts the API on port `3001` and the admin app on `0.0
 | POST | `/v1/auth/mfa/totp/challenge` | Complete login with TOTP or an unused recovery code |
 | POST | `/v1/auth/mfa/totp/disable` | Disable TOTP after password and second-factor reauthentication |
 | POST | `/v1/auth/mfa/totp/recovery-codes/regenerate` | Rotate recovery codes after reauthentication |
+| POST | `/v1/auth/passkeys/registration/options` | Start passkey registration after password reauthentication |
+| POST | `/v1/auth/passkeys/registration/verify` | Verify and save a passkey credential |
+| POST | `/v1/auth/passkeys/authentication/options` | Start passwordless passkey authentication |
+| POST | `/v1/auth/passkeys/authentication/verify` | Verify a passkey and issue a secure session cookie |
+| GET | `/v1/auth/passkeys` | List the signed-in user's passkeys without exposing public keys |
+| POST | `/v1/auth/passkeys/:credentialId/revoke` | Revoke a passkey after password reauthentication |
+
+## Passkeys / WebAuthn
+
+Configure `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, and `WEBAUTHN_ORIGIN` before enabling passkeys. `WEBAUTHN_ORIGIN` must be the exact browser origin (scheme, hostname, and optional port, with no path); the RP ID must equal that hostname or be a parent domain. Production requires HTTPS. The development defaults are `localhost` and `http://localhost:3000`.
+
+Registration requires an authenticated session and current-password reauthentication. Registration and authentication challenges are random, stored only as SHA-256 digests, expire after five minutes, and are consumed once. User verification is required for both ceremonies. Credential public keys, signature counters, backup/device metadata, and user-assigned labels are stored; private authenticator material never reaches the server. Authentication is discoverable/passwordless and issues the same secure session cookie as password login. A passkey assertion with verified user presence and user verification is treated as phishing-resistant MFA for that sign-in. Passkey removal requires password reauthentication and is audited.
 
 ## OAuth 2.0 and OpenID Connect
 
@@ -121,4 +133,4 @@ pnpm audit
 
 ## Remaining release gates
 
-Deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, WebAuthn/passkeys, and consent-policy administration are future work.
+Deployment-specific backup/restore and disaster-recovery drills, production-environment migration rehearsal, OAuth/OIDC and FIDO conformance testing, threat modeling, and independent security review remain required before production use. SAML, LDAP/AD federation, and consent-policy administration are future work.

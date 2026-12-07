@@ -35,7 +35,8 @@ describe('DatabaseService', () => {
 
   it('fails production startup when PostgreSQL is unavailable instead of using a mock', async () => {
     process.env.NODE_ENV = 'production';
-    process.env.DATABASE_URL = 'postgresql://invalid:invalid@127.0.0.1:1/momken_auth';
+    process.env.DATABASE_URL =
+      'postgresql://invalid:invalid@127.0.0.1:1/momken_auth';
     const database = new DatabaseService();
     try {
       await expect(database.onModuleInit()).rejects.toThrow(
@@ -57,6 +58,29 @@ describe('DatabaseService', () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'rate_limit_buckets'",
       );
       expect(result.rows).toHaveLength(1);
+    } finally {
+      await closeDatabase(database);
+    }
+  });
+
+  it('applies the passkey credential and challenge migrations to a fresh SQLite database', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/momken-auth-passkey-migration.sqlite';
+    const database = new DatabaseService();
+    await database.onModuleInit();
+    try {
+      await database.applySqliteMigrations();
+      const result = await database.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('passkey_credentials', 'passkey_challenges') ORDER BY name",
+      );
+      expect(result.rows.map((row) => row.name)).toEqual([
+        'passkey_challenges',
+        'passkey_credentials',
+      ]);
+      const indexes = await database.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'passkey_credentials_principal_id_idx'",
+      );
+      expect(indexes.rows).toHaveLength(1);
     } finally {
       await closeDatabase(database);
     }

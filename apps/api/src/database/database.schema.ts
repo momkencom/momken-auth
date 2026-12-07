@@ -11,6 +11,8 @@ export const POSTGRES_REQUIRED_TABLES = [
   'oauth_authorization_codes',
   'oauth_token_families',
   'oauth_tokens',
+  'passkey_challenges',
+  'passkey_credentials',
   'password_reset_tokens',
   'principals',
   'rate_limit_buckets',

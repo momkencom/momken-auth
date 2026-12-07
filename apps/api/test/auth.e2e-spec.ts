@@ -27,12 +27,19 @@ describe('Authentication API (e2e)', () => {
   const previousDatabaseUrl = process.env.DATABASE_URL;
   const previousEncryptionKey = process.env.AUTH_ENCRYPTION_KEY;
   const previousSeedPassword = process.env.ADMIN_SEED_PASSWORD;
+  const previousWebAuthnRpId = process.env.WEBAUTHN_RP_ID;
+  const previousWebAuthnOrigin = process.env.WEBAUTHN_ORIGIN;
 
   beforeEach(async () => {
+    rmSync('./.tmp/auth-api-e2e.sqlite', { force: true });
+    rmSync('./.tmp/auth-api-e2e.sqlite-wal', { force: true });
+    rmSync('./.tmp/auth-api-e2e.sqlite-shm', { force: true });
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/auth-api-e2e.sqlite';
     process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 13).toString('base64');
     delete process.env.ADMIN_SEED_PASSWORD;
+    process.env.WEBAUTHN_RP_ID = 'localhost';
+    process.env.WEBAUTHN_ORIGIN = 'http://localhost:3000';
     mailer = new FakeMailer();
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -70,6 +77,11 @@ describe('Authentication API (e2e)', () => {
     if (previousSeedPassword === undefined)
       delete process.env.ADMIN_SEED_PASSWORD;
     else process.env.ADMIN_SEED_PASSWORD = previousSeedPassword;
+    if (previousWebAuthnRpId === undefined) delete process.env.WEBAUTHN_RP_ID;
+    else process.env.WEBAUTHN_RP_ID = previousWebAuthnRpId;
+    if (previousWebAuthnOrigin === undefined)
+      delete process.env.WEBAUTHN_ORIGIN;
+    else process.env.WEBAUTHN_ORIGIN = previousWebAuthnOrigin;
   });
 
   it('registers, verifies, signs in with an HttpOnly cookie, and logs out', async () => {
@@ -112,6 +124,33 @@ describe('Authentication API (e2e)', () => {
       .set('Cookie', cookie!.split(';')[0]!)
       .expect(200);
     expect(me.body.principalId).toBeTruthy();
+
+    await request(app.getHttpServer())
+      .get('/v1/auth/passkeys')
+      .set('Cookie', cookie!.split(';')[0]!)
+      .expect(200)
+      .expect([]);
+
+    const passkeyRegistration = await request(app.getHttpServer())
+      .post('/v1/auth/passkeys/registration/options')
+      .set('Cookie', cookie!.split(';')[0]!)
+      .send({ currentPassword: 'a sufficiently long password' })
+      .expect(200);
+    expect(passkeyRegistration.body.options.challenge).toBeTruthy();
+    expect(passkeyRegistration.body.challengeId).toBeTruthy();
+    expect(
+      passkeyRegistration.body.options.authenticatorSelection.userVerification,
+    ).toBe('required');
+    expect(passkeyRegistration.body.options.rp.id).toBe('localhost');
+
+    const passkeyAuthentication = await request(app.getHttpServer())
+      .post('/v1/auth/passkeys/authentication/options')
+      .expect(200);
+    expect(passkeyAuthentication.body.options.challenge).toBeTruthy();
+    expect(passkeyAuthentication.body.challengeId).toBeTruthy();
+    expect(passkeyAuthentication.body.options.userVerification).toBe(
+      'required',
+    );
 
     await request(app.getHttpServer())
       .post('/v1/auth/logout')
@@ -442,9 +481,7 @@ describe('Authentication API (e2e)', () => {
     expect(discovery.body.code_challenge_methods_supported).toContain('S256');
 
     const verifier = 'a-very-long-pkce-code-verifier-with-43-plus-characters';
-    const challenge = createHash('sha256')
-      .update(verifier)
-      .digest('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
 
     const authz = await request(app.getHttpServer())
       .post('/v1/oauth/authorize')

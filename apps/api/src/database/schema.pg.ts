@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  index,
   pgTable,
   text,
   uniqueIndex,
@@ -215,5 +216,41 @@ export const rateLimitBuckets = pgTable('rate_limit_buckets', {
   bucketKey: text('bucket_key').primaryKey(),
   totalHits: bigint('total_hits', { mode: 'number' }).notNull(),
   expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
-  blockedUntil: bigint('blocked_until', { mode: 'number' }).notNull().default(0),
+  blockedUntil: bigint('blocked_until', { mode: 'number' })
+    .notNull()
+    .default(0),
+});
+
+export const passkeyCredentials = pgTable(
+  'passkey_credentials',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKey: text('public_key').notNull(),
+    counter: bigint('counter', { mode: 'number' }).notNull().default(0),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    deviceType: text('device_type').notNull(),
+    backedUp: boolean('backed_up').notNull().default(false),
+    name: text('name').notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    lastUsedAt: bigint('last_used_at', { mode: 'number' }),
+  },
+  (table) => [
+    index('passkey_credentials_principal_id_idx').on(table.principalId),
+  ],
+);
+
+export const passkeyChallenges = pgTable('passkey_challenges', {
+  id: text('id').primaryKey(),
+  principalId: text('principal_id').references(() => principals.id, {
+    onDelete: 'cascade',
+  }),
+  challengeHash: text('challenge_hash').notNull(),
+  challengeType: text('challenge_type').notNull(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });

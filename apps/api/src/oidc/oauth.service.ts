@@ -294,20 +294,49 @@ export class OAuthService {
     };
   }
 
-  async revokeToken(token: string): Promise<{ revoked: true }> {
+  async revokeToken(input: {
+    token: string;
+    clientId?: string;
+    clientSecret?: string;
+    isAdminSession?: boolean;
+  }): Promise<{ revoked: true }> {
+    let authenticatedClient: ClientRow | undefined;
+    if (!input.isAdminSession) {
+      if (!input.clientId) {
+        throw new UnauthorizedException(
+          'Client credentials or administrator session required',
+        );
+      }
+      authenticatedClient = await this.findEnabledClient(input.clientId);
+      await this.verifyClientAuthentication(
+        authenticatedClient,
+        input.clientSecret,
+      );
+    }
+
     const now = Date.now();
-    const tokenHash = digest(token);
+    const tokenHash = digest(input.token);
     await this.database.transaction(async (query) => {
       const existing = await query<{
         id: string;
         family_id: string;
         token_type: string;
+        client_id: string;
       }>(
-        'SELECT id, family_id, token_type FROM oauth_tokens WHERE token_hash = ? LIMIT 1',
+        `SELECT t.id, t.family_id, t.token_type, f.client_id
+         FROM oauth_tokens t
+         INNER JOIN oauth_token_families f ON f.id = t.family_id
+         WHERE t.token_hash = ?
+         LIMIT 1`,
         [tokenHash],
       );
       const record = existing.rows[0];
-      if (!record) return;
+      if (
+        !record ||
+        (authenticatedClient && record.client_id !== authenticatedClient.client_id)
+      ) {
+        return;
+      }
 
       if (record.token_type === 'refresh') {
         await query(

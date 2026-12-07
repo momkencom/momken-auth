@@ -36,6 +36,13 @@
       "when": 1796608845639,
       "tag": "0004_amazing_jackpot",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796616340099,
+      "tag": "0005_keen_roulette",
+      "breakpoints": true
     }
   ]
 }

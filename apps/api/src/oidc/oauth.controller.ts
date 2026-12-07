@@ -108,9 +108,26 @@ export class OAuthController {
   }
 
   @Post('revoke')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
-  revoke(@Body() body: RevokeTokenDto) {
-    return this.oauth.revokeToken(body.token);
+  async revoke(@Req() request: Request, @Body() body: RevokeTokenDto) {
+    const basic = parseBasicCredentials(request);
+    let isAdminSession = false;
+    const { token, viaCookie } = extractSessionToken(request);
+    if (token && !basic.clientId && !body.clientId && !body.client_id) {
+      if (viaCookie) {
+        assertSameOriginForCookieMutation(request);
+      }
+      const session = await this.auth.authenticateSession(token);
+      isAdminSession = session.role === 'admin';
+    }
+    return this.oauth.revokeToken({
+      token: body.token,
+      clientId: basic.clientId ?? body.clientId ?? body.client_id,
+      clientSecret:
+        basic.clientSecret ?? body.clientSecret ?? body.client_secret,
+      isAdminSession,
+    });
   }
 
   @Post('introspect')

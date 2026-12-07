@@ -639,6 +639,41 @@ describe('Authentication API (e2e)', () => {
       scope: 'openid profile email',
     });
 
+    // Token revocation requires client authentication and is scoped to its owner.
+    await request(app.getHttpServer())
+      .post('/v1/oauth/revoke')
+      .send({ token: formTokenRes.body.access_token })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/v1/oauth/revoke')
+      .send({ token: formTokenRes.body.access_token, clientId })
+      .expect(200);
+
+    const stillActive = await request(app.getHttpServer())
+      .post('/v1/oauth/introspect')
+      .set('Cookie', adminCookie)
+      .send({ token: formTokenRes.body.access_token })
+      .expect(200);
+    expect(stillActive.body.active).toBe(true);
+
+    await request(app.getHttpServer())
+      .post('/v1/oauth/revoke')
+      .type('form')
+      .send({
+        token: formTokenRes.body.access_token,
+        client_id: confClientId,
+        client_secret: confSecret,
+      })
+      .expect(200);
+
+    const revokedByClient = await request(app.getHttpServer())
+      .post('/v1/oauth/introspect')
+      .set('Cookie', adminCookie)
+      .send({ token: formTokenRes.body.access_token })
+      .expect(200);
+    expect(revokedByClient.body).toEqual({ active: false });
+
     // Admin inspects & revokes active OAuth grants
     const grantsList = await request(app.getHttpServer())
       .get('/v1/admin/grants')

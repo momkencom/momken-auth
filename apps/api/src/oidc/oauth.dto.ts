@@ -119,6 +119,26 @@ export class RevokeTokenDto {
   @IsOptional()
   @IsIn(['access_token', 'refresh_token'])
   token_type_hint?: 'access_token' | 'refresh_token';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  clientId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  client_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  clientSecret?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  client_secret?: string;
 }
 
 export class IntrospectTokenDto {

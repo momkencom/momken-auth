@@ -7,6 +7,7 @@ export default defineConfig({
     root: './',
     fileParallelism: false,
     maxWorkers: 1,
+    testTimeout: 20_000,
     include: ['**/*.e2e-spec.ts'],
   },
 });

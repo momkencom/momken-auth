@@ -11,6 +11,7 @@ export const principals = pgTable('principals', {
   id: text('id').primaryKey(),
   subject: text('subject').notNull().unique(),
   displayName: text('display_name'),
+  role: text('role').notNull().default('member'),
   status: text('status').notNull().default('active'),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
   updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
@@ -24,6 +25,21 @@ export const emailAddresses = pgTable('email_addresses', {
   email: text('email').notNull(),
   normalizedEmail: text('normalized_email').notNull().unique(),
   verifiedAt: bigint('verified_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});
+
+export const qrLoginSessions = pgTable('qr_login_sessions', {
+  id: text('id').primaryKey(),
+  pollTokenHash: text('poll_token_hash').notNull().unique(),
+  codeHash: text('code_hash').notNull().unique(),
+  status: text('status').notNull().default('pending'),
+  approvedByPrincipalId: text('approved_by_principal_id').references(
+    () => principals.id,
+    { onDelete: 'cascade' },
+  ),
+  userAgent: text('user_agent'),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
 
@@ -43,6 +59,11 @@ export const applicationClients = pgTable('application_clients', {
   clientId: text('client_id').notNull().unique(),
   name: text('name').notNull(),
   clientType: text('client_type').notNull(),
+  clientSecretHash: text('client_secret_hash'),
+  redirectUrisJson: text('redirect_uris_json').notNull().default('[]'),
+  allowedScopesJson: text('allowed_scopes_json')
+    .notNull()
+    .default('["openid","profile","email"]'),
   enabled: boolean('enabled').notNull().default(true),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
@@ -144,3 +165,48 @@ export const signingKeys = pgTable(
       .where(sql`${table.status} = 'active'`),
   ],
 );
+
+export const oauthAuthorizationCodes = pgTable('oauth_authorization_codes', {
+  id: text('id').primaryKey(),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => applicationClients.clientId, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull().unique(),
+  redirectUri: text('redirect_uri').notNull(),
+  scope: text('scope').notNull(),
+  nonce: text('nonce'),
+  codeChallenge: text('code_challenge').notNull(),
+  codeChallengeMethod: text('code_challenge_method').notNull(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});
+
+export const oauthTokenFamilies = pgTable('oauth_token_families', {
+  id: text('id').primaryKey(),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => applicationClients.clientId, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  scope: text('scope').notNull(),
+  revokedAt: bigint('revoked_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});
+
+export const oauthTokens = pgTable('oauth_tokens', {
+  id: text('id').primaryKey(),
+  familyId: text('family_id')
+    .notNull()
+    .references(() => oauthTokenFamilies.id, { onDelete: 'cascade' }),
+  tokenType: text('token_type').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  consumedAt: bigint('consumed_at', { mode: 'number' }),
+  revokedAt: bigint('revoked_at', { mode: 'number' }),
+  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+});

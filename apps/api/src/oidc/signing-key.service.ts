@@ -11,7 +11,11 @@ import {
   type JWTPayload,
 } from 'jose';
 import { DatabaseService } from '../database/database.service.js';
-import { decryptSecret, encryptSecret } from '../auth/secret-vault.js';
+import {
+  decryptSecret,
+  encryptSecret,
+  validateEncryptionKey,
+} from '../auth/secret-vault.js';
 
 type SigningKeyRow = {
   id: string;
@@ -123,6 +127,7 @@ export class SigningKeyService {
   }
 
   private async generateSigningMaterial(): Promise<SigningMaterial> {
+    validateEncryptionKey();
     const pair = await generateKeyPair('RS256', {
       modulusLength: 2048,
       extractable: true,

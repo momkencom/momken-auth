@@ -1,0 +1,932 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  ExternalLink,
+  KeyRound,
+  Lock,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ConsoleShell } from '@/components/console/console-shell';
+import { LocaleToggle } from '@/components/console/locale-toggle';
+import { QrCodeDisplay } from '@/components/console/qr-code-display';
+import { ThemeToggle } from '@/components/console/theme-toggle';
+import { useI18n } from '@/components/console/i18n-provider';
+import {
+  api,
+  ApiError,
+  type BootstrapStatus,
+  type PrincipalProfile,
+  type QrCreateResult,
+} from '@/lib/api';
+
+type GateState =
+  | { status: 'checking' }
+  | { status: 'bootstrap'; bootstrap: BootstrapStatus }
+  | { status: 'unauthenticated'; adminEmail: string }
+  | { status: 'forbidden'; profile: PrincipalProfile }
+  | { status: 'authenticated'; profile: PrincipalProfile };
+
+export function AuthGate() {
+  const { t } = useI18n();
+  const tRef = React.useRef(t);
+  tRef.current = t;
+
+  const [gate, setGate] = React.useState<GateState>({ status: 'checking' });
+
+  // Bootstrap form
+  const [bootstrapPassword, setBootstrapPassword] = React.useState('');
+  const [bootstrapConfirm, setBootstrapConfirm] = React.useState('');
+  const [bootstrapName, setBootstrapName] = React.useState('');
+  const [bootstrapBusy, setBootstrapBusy] = React.useState(false);
+
+  // Login + MFA state
+  const [email, setEmail] = React.useState('admin@momken.com');
+  const [password, setPassword] = React.useState('');
+  const [loginBusy, setLoginBusy] = React.useState(false);
+  const [cookieBlockedNotice, setCookieBlockedNotice] = React.useState(false);
+  const [mfaChallengeToken, setMfaChallengeToken] = React.useState<
+    string | null
+  >(null);
+  const [mfaTab, setMfaTab] = React.useState<'code' | 'recovery'>('code');
+  const [mfaInput, setMfaInput] = React.useState('');
+
+  // Password reset modal
+  const [resetOpen, setResetOpen] = React.useState(false);
+  const [resetTab, setResetTab] = React.useState<'request' | 'confirm'>(
+    'request',
+  );
+  const [resetEmail, setResetEmail] = React.useState('');
+  const [resetToken, setResetToken] = React.useState('');
+  const [resetNewPassword, setResetNewPassword] = React.useState('');
+  const [resetBusy, setResetBusy] = React.useState(false);
+
+  // QR Sign-in state
+  const [loginMethod, setLoginMethod] = React.useState<'password' | 'qr'>(
+    'password',
+  );
+  const [qrSession, setQrSession] = React.useState<QrCreateResult | null>(null);
+  const [qrLoading, setQrLoading] = React.useState(false);
+  const [qrTerminalState, setQrTerminalState] = React.useState<
+    'expired' | 'denied' | null
+  >(null);
+  const [qrSecondsLeft, setQrSecondsLeft] = React.useState(0);
+
+  const checkAuthState = React.useCallback(async (afterLogin = false) => {
+    setGate({ status: 'checking' });
+    try {
+      const profile = await api.getMe();
+      setCookieBlockedNotice(false);
+      if (profile.role !== 'admin') {
+        setGate({ status: 'forbidden', profile });
+      } else {
+        if (afterLogin) {
+          toast.success(tRef.current.auth.signInSuccess);
+        }
+        setGate({ status: 'authenticated', profile });
+      }
+      return;
+    } catch (error) {
+      if (afterLogin) {
+        setCookieBlockedNotice(true);
+        toast.error(tRef.current.auth.cookieBlockedToast);
+      } else if (!(error instanceof ApiError) || error.status !== 401) {
+        // Continue to check bootstrap status even if /me returned another error
+      }
+    }
+
+    try {
+      const bootstrap = await api.getBootstrapStatus();
+      setEmail(bootstrap.adminEmail);
+      setResetEmail(bootstrap.adminEmail);
+      if (bootstrap.bootstrapRequired) {
+        setGate({ status: 'bootstrap', bootstrap });
+      } else {
+        setGate({
+          status: 'unauthenticated',
+          adminEmail: bootstrap.adminEmail,
+        });
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : tRef.current.auth.apiUnreachable,
+      );
+      setGate({
+        status: 'unauthenticated',
+        adminEmail: 'admin@momken.com',
+      });
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void checkAuthState();
+  }, [checkAuthState]);
+
+  const startQrSession = React.useCallback(async () => {
+    setQrLoading(true);
+    setQrTerminalState(null);
+    try {
+      const created = await api.createQrLogin();
+      setQrSession(created);
+      const diff = Math.max(
+        0,
+        Math.floor((new Date(created.expiresAt).getTime() - Date.now()) / 1000),
+      );
+      setQrSecondsLeft(diff);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : tRef.current.auth.apiUnreachable,
+      );
+    } finally {
+      setQrLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (
+      gate.status === 'unauthenticated' &&
+      !mfaChallengeToken &&
+      loginMethod === 'qr' &&
+      !qrSession &&
+      !qrTerminalState &&
+      !qrLoading
+    ) {
+      void startQrSession();
+    }
+  }, [
+    gate.status,
+    mfaChallengeToken,
+    loginMethod,
+    qrSession,
+    qrTerminalState,
+    qrLoading,
+    startQrSession,
+  ]);
+
+  React.useEffect(() => {
+    if (
+      gate.status !== 'unauthenticated' ||
+      mfaChallengeToken ||
+      loginMethod !== 'qr' ||
+      !qrSession ||
+      qrTerminalState
+    ) {
+      return;
+    }
+
+    const countdownId = window.setInterval(() => {
+      const left = Math.max(
+        0,
+        Math.floor(
+          (new Date(qrSession.expiresAt).getTime() - Date.now()) / 1000,
+        ),
+      );
+      setQrSecondsLeft(left);
+      if (left <= 0) {
+        setQrTerminalState('expired');
+      }
+    }, 1000);
+
+    const pollId = window.setInterval(async () => {
+      try {
+        const res = await api.pollQrLogin({
+          qrSessionId: qrSession.qrSessionId,
+          pollSecret: qrSession.pollSecret,
+        });
+        if (res.status === 'authenticated') {
+          window.clearInterval(pollId);
+          window.clearInterval(countdownId);
+          setQrSession(null);
+          await checkAuthState(true);
+        } else if (res.status === 'denied' || res.status === 'expired') {
+          window.clearInterval(pollId);
+          window.clearInterval(countdownId);
+          setQrTerminalState(res.status);
+        }
+      } catch {
+        // Ignore transient network errors while polling
+      }
+    }, 2000);
+
+    return () => {
+      window.clearInterval(countdownId);
+      window.clearInterval(pollId);
+    };
+  }, [
+    gate.status,
+    mfaChallengeToken,
+    loginMethod,
+    qrSession,
+    qrTerminalState,
+    checkAuthState,
+  ]);
+
+  async function handleBootstrapSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (bootstrapPassword.length < 12) {
+      toast.error(t.auth.passwordMinError);
+      return;
+    }
+    if (bootstrapPassword !== bootstrapConfirm) {
+      toast.error(t.auth.passwordMismatchError);
+      return;
+    }
+
+    setBootstrapBusy(true);
+    try {
+      const result = await api.bootstrapAdmin({
+        password: bootstrapPassword,
+        displayName:
+          bootstrapName.trim() || t.brand.administratorFallback,
+      });
+      const loginResult = await api.login({
+        email: result.email,
+        password: bootstrapPassword,
+      });
+      setBootstrapPassword('');
+      setBootstrapConfirm('');
+      if ('authenticated' in loginResult && loginResult.authenticated) {
+        await checkAuthState(true);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : t.auth.claimFailed,
+      );
+    } finally {
+      setBootstrapBusy(false);
+    }
+  }
+
+  async function handleLoginSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setCookieBlockedNotice(false);
+    setLoginBusy(true);
+    try {
+      const result = await api.login({
+        email: email.trim(),
+        password,
+      });
+      if ('mfaRequired' in result && result.mfaRequired) {
+        setMfaChallengeToken(result.challengeToken);
+        setMfaInput('');
+        setMfaTab('code');
+        toast.info(t.auth.enterTotpInfo);
+      } else {
+        setPassword('');
+        await checkAuthState(true);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : t.auth.signInFailed,
+      );
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleMfaSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!mfaChallengeToken) return;
+    setCookieBlockedNotice(false);
+    setLoginBusy(true);
+    try {
+      await api.completeMfaChallenge({
+        challengeToken: mfaChallengeToken,
+        ...(mfaTab === 'code'
+          ? { code: mfaInput.trim() }
+          : { recoveryCode: mfaInput.trim() }),
+      });
+      setPassword('');
+      setMfaInput('');
+      setMfaChallengeToken(null);
+      await checkAuthState(true);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : t.auth.verificationFailed,
+      );
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  async function handleRequestReset(event: React.FormEvent) {
+    event.preventDefault();
+    setResetBusy(true);
+    try {
+      await api.requestPasswordReset(resetEmail.trim());
+      toast.success(t.auth.resetQueuedToast);
+      setResetTab('confirm');
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.auth.resetRequestFailed,
+      );
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function handleConfirmReset(event: React.FormEvent) {
+    event.preventDefault();
+    if (resetNewPassword.length < 12) {
+      toast.error(t.auth.passwordMinError);
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await api.confirmPasswordReset({
+        token: resetToken.trim(),
+        newPassword: resetNewPassword,
+      });
+      toast.success(t.auth.passwordUpdatedToast);
+      setResetOpen(false);
+      setResetToken('');
+      setResetNewPassword('');
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : t.auth.resetFailed,
+      );
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function handleForbiddenSignOut() {
+    await api.logout().catch(() => undefined);
+    await checkAuthState();
+  }
+
+  if (gate.status === 'authenticated') {
+    return (
+      <ConsoleShell profile={gate.profile} onSignedOut={checkAuthState} />
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <header className="flex h-14 items-center justify-between border-b border-border px-4 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <ShieldCheck className="size-4" />
+          </div>
+          <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">
+            {t.brand.consoleName}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <LocaleToggle />
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-4 py-10">
+        {gate.status === 'checking' && (
+          <Card className="w-full max-w-md py-6 shadow-none">
+            <CardHeader className="px-6">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="mt-2 h-4 w-64" />
+            </CardHeader>
+            <CardContent className="space-y-3 px-6">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </CardContent>
+          </Card>
+        )}
+
+        {gate.status === 'bootstrap' && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="w-full max-w-md"
+          >
+            <Card className="gap-4 py-6 shadow-none">
+              <CardHeader className="px-6 pb-0">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <KeyRound className="size-3.5" />
+                  <span>{t.auth.firstRunBadge}</span>
+                </div>
+                <CardTitle className="mt-1 font-heading text-xl font-semibold">
+                  {t.auth.claimTitle}
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {t.auth.claimDescriptionPrefix}{' '}
+                  <span
+                    dir="ltr"
+                    className="inline-block font-mono font-medium text-foreground"
+                  >
+                    {gate.bootstrap.adminEmail}
+                  </span>{' '}
+                  {t.auth.claimDescriptionSuffix}
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="px-6 pt-0">
+                <form onSubmit={handleBootstrapSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bootstrap-email">
+                      {t.auth.adminEmailLabel}
+                    </Label>
+                    <Input
+                      id="bootstrap-email"
+                      dir="ltr"
+                      value={gate.bootstrap.adminEmail}
+                      disabled
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bootstrap-name">
+                      {t.auth.displayNameLabel}
+                    </Label>
+                    <Input
+                      id="bootstrap-name"
+                      value={bootstrapName}
+                      onChange={(event) => setBootstrapName(event.target.value)}
+                      placeholder={t.auth.displayNamePlaceholder}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bootstrap-password">
+                      {t.auth.passwordMinLabel}
+                    </Label>
+                    <Input
+                      id="bootstrap-password"
+                      type="password"
+                      dir="ltr"
+                      required
+                      minLength={12}
+                      value={bootstrapPassword}
+                      onChange={(event) =>
+                        setBootstrapPassword(event.target.value)
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bootstrap-confirm">
+                      {t.auth.confirmPasswordLabel}
+                    </Label>
+                    <Input
+                      id="bootstrap-confirm"
+                      type="password"
+                      dir="ltr"
+                      required
+                      minLength={12}
+                      value={bootstrapConfirm}
+                      onChange={(event) =>
+                        setBootstrapConfirm(event.target.value)
+                      }
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={bootstrapBusy}
+                  >
+                    {bootstrapBusy
+                      ? t.auth.initializing
+                      : t.auth.createAdminSubmit}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
+
+        {gate.status === 'unauthenticated' && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="w-full max-w-md"
+          >
+            <Card className="gap-4 py-6 shadow-none">
+              <CardHeader className="px-6 pb-0">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <Lock className="size-3.5" />
+                  <span>{t.auth.controlPlaneBadge}</span>
+                </div>
+                <CardTitle className="mt-1 font-heading text-xl font-semibold">
+                  {mfaChallengeToken ? t.auth.mfaTitle : t.auth.signInTitle}
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {mfaChallengeToken
+                    ? t.auth.mfaDescription
+                    : t.auth.signInDescription(gate.adminEmail)}
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="px-6 pt-0">
+                {cookieBlockedNotice && (
+                  <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-xs text-foreground">
+                    {t.auth.cookieBlockedBanner}
+                  </div>
+                )}
+                {!mfaChallengeToken ? (
+                  <Tabs
+                    value={loginMethod}
+                    onValueChange={(value) =>
+                      setLoginMethod(value === 'qr' ? 'qr' : 'password')
+                    }
+                  >
+                    <TabsList className="w-full">
+                      <TabsTrigger value="password">
+                        <Lock className="size-3.5" />
+                        <span>{t.auth.passwordTab}</span>
+                      </TabsTrigger>
+                      <TabsTrigger value="qr">
+                        <QrCode className="size-3.5" />
+                        <span>{t.auth.qrTab}</span>
+                      </TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="password" className="pt-3">
+                      <form onSubmit={handleLoginSubmit} className="space-y-4">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="login-email">
+                            {t.auth.emailLabel}
+                          </Label>
+                          <Input
+                            id="login-email"
+                            type="email"
+                            dir="ltr"
+                            required
+                            autoComplete="username"
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <Label htmlFor="login-password">
+                              {t.auth.passwordLabel}
+                            </Label>
+                            <button
+                              type="button"
+                              onClick={() => setResetOpen(true)}
+                              className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                            >
+                              {t.auth.forgotPassword}
+                            </button>
+                          </div>
+                          <Input
+                            id="login-password"
+                            type="password"
+                            dir="ltr"
+                            required
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(event) =>
+                              setPassword(event.target.value)
+                            }
+                          />
+                        </div>
+                        <Button
+                          type="submit"
+                          className="min-h-[44px] w-full"
+                          disabled={loginBusy}
+                        >
+                          {loginBusy ? t.auth.signingIn : t.auth.signIn}
+                        </Button>
+                      </form>
+                    </TabsContent>
+
+                    <TabsContent value="qr" className="pt-3">
+                      <div className="flex flex-col items-center gap-3 text-center">
+                        <div className="text-xs font-medium text-foreground">
+                          {t.auth.qrTitle}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {t.auth.qrScanHint}
+                        </p>
+
+                        {qrLoading && !qrSession ? (
+                          <Skeleton className="size-48 rounded-lg" />
+                        ) : qrTerminalState ? (
+                          <div className="w-full space-y-3 rounded-lg border border-border bg-muted/20 p-4">
+                            <p className="text-xs text-muted-foreground">
+                              {qrTerminalState === 'denied'
+                                ? t.auth.qrDenied
+                                : t.auth.qrExpired}
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="min-h-[40px]"
+                              onClick={() => void startQrSession()}
+                            >
+                              <RefreshCw className="size-3.5" />
+                              <span>{t.auth.qrRegenerate}</span>
+                            </Button>
+                          </div>
+                        ) : qrSession ? (
+                          <>
+                            {(() => {
+                              const qrDisplayUrl =
+                                typeof window !== 'undefined'
+                                  ? `${window.location.origin}/qr-approve?code=${encodeURIComponent(qrSession.code)}`
+                                  : qrSession.approveUrl;
+                              const qrLocalLink = `/qr-approve?code=${encodeURIComponent(qrSession.code)}`;
+                              return (
+                                <>
+                                  <QrCodeDisplay
+                                    value={qrDisplayUrl}
+                                    size={184}
+                                    downloadName="momken-qr-login.png"
+                                    showCopy
+                                    copyLabel={t.auth.qrOpenApprovePage}
+                                  />
+                                  <div className="flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
+                                    <span className="tabular-nums">
+                                      {t.auth.qrExpiresIn(qrSecondsLeft)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => void startQrSession()}
+                                      className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+                                    >
+                                      <RefreshCw className="size-3" />
+                                      <span>{t.auth.qrRegenerate}</span>
+                                    </button>
+                                  </div>
+                                  <Link
+                                    href={qrLocalLink}
+                                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                  >
+                                    <ExternalLink className="size-3.5" />
+                                    <span>{t.auth.qrOpenApprovePage}</span>
+                                  </Link>
+                                </>
+                              );
+                            })()}
+                          </>
+                        ) : null}
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+                ) : (
+                  <form onSubmit={handleMfaSubmit} className="space-y-4">
+                    <Tabs
+                      value={mfaTab}
+                      onValueChange={(value) => {
+                        setMfaTab(value === 'recovery' ? 'recovery' : 'code');
+                        setMfaInput('');
+                      }}
+                    >
+                      <TabsList className="w-full">
+                        <TabsTrigger value="code">
+                          {t.auth.authenticatorTab}
+                        </TabsTrigger>
+                        <TabsTrigger value="recovery">
+                          {t.auth.recoveryCodeTab}
+                        </TabsTrigger>
+                      </TabsList>
+                      <TabsContent value="code" className="pt-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="mfa-totp-code">
+                            {t.auth.totpCodeLabel}
+                          </Label>
+                          <Input
+                            id="mfa-totp-code"
+                            dir="ltr"
+                            inputMode="numeric"
+                            required
+                            minLength={6}
+                            maxLength={8}
+                            value={mfaInput}
+                            onChange={(event) =>
+                              setMfaInput(event.target.value)
+                            }
+                            placeholder={t.auth.totpCodePlaceholder}
+                            className="font-mono tracking-widest"
+                          />
+                        </div>
+                      </TabsContent>
+                      <TabsContent value="recovery" className="pt-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="mfa-recovery-code">
+                            {t.auth.recoveryCodeLabel}
+                          </Label>
+                          <Input
+                            id="mfa-recovery-code"
+                            dir="ltr"
+                            required
+                            minLength={8}
+                            maxLength={32}
+                            value={mfaInput}
+                            onChange={(event) =>
+                              setMfaInput(event.target.value)
+                            }
+                            placeholder={t.auth.recoveryCodePlaceholder}
+                            className="font-mono uppercase"
+                          />
+                        </div>
+                      </TabsContent>
+                    </Tabs>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={loginBusy}
+                        onClick={() => {
+                          setMfaChallengeToken(null);
+                          setMfaInput('');
+                        }}
+                      >
+                        <ArrowLeft className="size-3.5 rtl:rotate-180" />
+                        <span>{t.common.back}</span>
+                      </Button>
+                      <Button
+                        type="submit"
+                        className="flex-1"
+                        disabled={loginBusy}
+                      >
+                        {loginBusy
+                          ? t.auth.verifying
+                          : t.auth.verifyAndContinue}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
+            <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+              <Link href="/register" className="hover:text-foreground hover:underline">
+                {t.auth.createAccountLink}
+              </Link>
+              <span>·</span>
+              <Link href="/account" className="hover:text-foreground hover:underline">
+                {t.auth.accountPortalLink}
+              </Link>
+            </div>
+          </motion.div>
+        )}
+
+        {gate.status === 'forbidden' && (
+          <Card className="w-full max-w-md gap-4 py-6 shadow-none">
+            <CardHeader className="px-6 pb-0">
+              <CardTitle className="flex items-center gap-2 font-heading text-lg font-semibold text-destructive">
+                <ShieldAlert className="size-4" />
+                <span>{t.auth.adminRoleRequiredTitle}</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                {t.auth.adminRoleRequiredBody(
+                  gate.profile.email ?? gate.profile.principalId,
+                  gate.profile.role === 'admin'
+                    ? t.common.admin
+                    : t.common.user,
+                )}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="px-6 pt-0">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handleForbiddenSignOut}
+              >
+                {t.auth.signOutAndSwitch}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+      </main>
+
+      {/* Password Reset Dialog */}
+      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t.auth.resetPasswordTitle}</DialogTitle>
+            <DialogDescription>
+              {t.auth.resetPasswordDescription}
+            </DialogDescription>
+          </DialogHeader>
+
+          <Tabs
+            value={resetTab}
+            onValueChange={(value) =>
+              setResetTab(value === 'confirm' ? 'confirm' : 'request')
+            }
+          >
+            <TabsList className="w-full">
+              <TabsTrigger value="request">
+                {t.auth.requestTokenTab}
+              </TabsTrigger>
+              <TabsTrigger value="confirm">{t.auth.applyTokenTab}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="request" className="pt-3">
+              <form onSubmit={handleRequestReset} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="reset-email">
+                    {t.auth.accountEmailLabel}
+                  </Label>
+                  <Input
+                    id="reset-email"
+                    type="email"
+                    dir="ltr"
+                    required
+                    value={resetEmail}
+                    onChange={(event) => setResetEmail(event.target.value)}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={resetBusy}
+                    onClick={() => setResetOpen(false)}
+                  >
+                    {t.common.cancel}
+                  </Button>
+                  <Button type="submit" disabled={resetBusy}>
+                    {resetBusy ? t.auth.sending : t.auth.sendResetEmail}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="confirm" className="pt-3">
+              <form onSubmit={handleConfirmReset} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="reset-token">{t.auth.resetTokenLabel}</Label>
+                  <Input
+                    id="reset-token"
+                    dir="ltr"
+                    required
+                    value={resetToken}
+                    onChange={(event) => setResetToken(event.target.value)}
+                    className="font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reset-new-password">
+                    {t.auth.newPasswordMinLabel}
+                  </Label>
+                  <Input
+                    id="reset-new-password"
+                    type="password"
+                    dir="ltr"
+                    required
+                    minLength={12}
+                    value={resetNewPassword}
+                    onChange={(event) =>
+                      setResetNewPassword(event.target.value)
+                    }
+                  />
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={resetBusy}
+                    onClick={() => setResetOpen(false)}
+                  >
+                    {t.common.cancel}
+                  </Button>
+                  <Button type="submit" disabled={resetBusy}>
+                    {resetBusy ? t.auth.updating : t.auth.resetPasswordSubmit}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

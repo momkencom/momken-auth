@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { rmSync } from 'node:fs';
+import { DatabaseService } from '../database/database.service.js';
+import { AdminBootstrapService } from './admin-bootstrap.service.js';
+import { AuthService } from './auth.service.js';
+
+class NoopMailer {
+  async send(): Promise<void> {}
+}
+
+describe('AdminBootstrapService', () => {
+  let database: DatabaseService;
+  let bootstrap: AdminBootstrapService;
+  let auth: AuthService;
+  const oldNodeEnv = process.env.NODE_ENV;
+  const oldDatabaseUrl = process.env.DATABASE_URL;
+  const oldSeedEmail = process.env.ADMIN_SEED_EMAIL;
+  const oldSeedPassword = process.env.ADMIN_SEED_PASSWORD;
+
+  beforeEach(async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/admin-bootstrap.sqlite';
+    delete process.env.ADMIN_SEED_EMAIL;
+    delete process.env.ADMIN_SEED_PASSWORD;
+    database = new DatabaseService();
+    await database.onModuleInit();
+    await database.applySqliteMigrations();
+    bootstrap = new AdminBootstrapService(database);
+    auth = new AuthService(database, new NoopMailer());
+  });
+
+  afterEach(async () => {
+    await database.onModuleDestroy();
+    rmSync('./.tmp', { recursive: true, force: true });
+    if (oldNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = oldNodeEnv;
+    if (oldDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = oldDatabaseUrl;
+    if (oldSeedEmail === undefined) delete process.env.ADMIN_SEED_EMAIL;
+    else process.env.ADMIN_SEED_EMAIL = oldSeedEmail;
+    if (oldSeedPassword === undefined) delete process.env.ADMIN_SEED_PASSWORD;
+    else process.env.ADMIN_SEED_PASSWORD = oldSeedPassword;
+  });
+
+  it('seeds admin@momken.com with an env password and updates on rotation', async () => {
+    process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-1';
+    const first = await bootstrap.seedFromEnvironment();
+    expect(first).toEqual({ seeded: true, email: 'admin@momken.com' });
+
+    const session = await auth.login({
+      email: 'admin@momken.com',
+      password: 'random-seed-password-1',
+    });
+    expect(session.kind).toBe('session');
+    if (session.kind === 'session') {
+      const verified = await auth.authenticateSession(session.token);
+      expect(verified.role).toBe('admin');
+    }
+
+    process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-2';
+    await bootstrap.seedFromEnvironment();
+    await expect(
+      auth.login({
+        email: 'admin@momken.com',
+        password: 'random-seed-password-1',
+      }),
+    ).rejects.toThrow('Invalid email or password');
+    await expect(
+      auth.login({
+        email: 'admin@momken.com',
+        password: 'random-seed-password-2',
+      }),
+    ).resolves.toMatchObject({ kind: 'session' });
+  });
+
+  it('allows one-time first-run bootstrap when env password is unset and locks afterward', async () => {
+    await expect(auth.getAdminBootstrapStatus()).resolves.toEqual({
+      bootstrapRequired: true,
+      adminEmail: 'admin@momken.com',
+    });
+
+    await expect(
+      auth.bootstrapAdmin('first-run-admin-password'),
+    ).resolves.toEqual({
+      bootstrapped: true,
+      email: 'admin@momken.com',
+    });
+
+    await expect(auth.getAdminBootstrapStatus()).resolves.toEqual({
+      bootstrapRequired: false,
+      adminEmail: 'admin@momken.com',
+    });
+
+    await expect(
+      auth.bootstrapAdmin('second-attempt-password'),
+    ).rejects.toThrow('Administrator account already exists');
+  });
+});

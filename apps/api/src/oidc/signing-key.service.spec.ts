@@ -109,4 +109,12 @@ describe('SigningKeyService', () => {
     );
     expect(decodeProtectedHeader(newToken).kid).toBe(newKid);
   });
+
+  it('throws a structured 503 ServiceUnavailableException when AUTH_ENCRYPTION_KEY is unset', async () => {
+    delete process.env.AUTH_ENCRYPTION_KEY;
+    await expect(service.getJwks()).rejects.toMatchObject({
+      status: 503,
+      message: 'AUTH_ENCRYPTION_KEY is required for MFA',
+    });
+  });
 });

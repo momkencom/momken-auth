@@ -31,36 +31,7 @@ describe('AuthService', () => {
     process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
     database = new DatabaseService();
     await database.onModuleInit();
-    await database.query(`
-      CREATE TABLE principals (id TEXT PRIMARY KEY, subject TEXT NOT NULL UNIQUE, display_name TEXT, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE email_addresses (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, email TEXT NOT NULL, normalized_email TEXT NOT NULL UNIQUE, verified_at INTEGER, created_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE credentials (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, kind TEXT NOT NULL, secret_hash TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE email_verification_tokens (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE password_reset_tokens (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, revoked_at INTEGER, created_at INTEGER NOT NULL)
-    `);
-    await database.query(`
-      CREATE TABLE audit_events (id TEXT PRIMARY KEY, actor_principal_id TEXT REFERENCES principals(id) ON DELETE SET NULL, event_type TEXT NOT NULL, outcome TEXT NOT NULL, correlation_id TEXT, metadata_json TEXT, occurred_at INTEGER NOT NULL)
-    `);
-    await database.query(
-      'CREATE TABLE mfa_totp_factors (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL UNIQUE REFERENCES principals(id) ON DELETE CASCADE, encrypted_secret TEXT NOT NULL, verified_at INTEGER, last_used_step INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
-    );
-    await database.query(
-      'CREATE TABLE mfa_recovery_codes (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, code_hash TEXT NOT NULL UNIQUE, consumed_at INTEGER, created_at INTEGER NOT NULL)',
-    );
-    await database.query(
-      'CREATE TABLE mfa_login_challenges (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)',
-    );
+    await database.applySqliteMigrations();
     mailer = new FakeMailer();
     auth = new AuthService(database, mailer);
   });

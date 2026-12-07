@@ -14,6 +14,7 @@ async function bootstrap(): Promise<void> {
   app.use(
     helmet({
       contentSecurityPolicy: false,
+      xFrameOptions: false,
       strictTransportSecurity:
         process.env.NODE_ENV === 'production'
           ? { maxAge: 15_552_000, includeSubDomains: false, preload: false }
@@ -36,8 +37,8 @@ async function bootstrap(): Promise<void> {
     }),
   );
   app.enableShutdownHooks();
-  app.setGlobalPrefix('v1');
-  await app.listen(Number(process.env.PORT ?? 3000), '127.0.0.1');
+  app.setGlobalPrefix('v1', { exclude: ['/'] });
+  await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
 }
 
 await bootstrap();

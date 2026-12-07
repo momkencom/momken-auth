@@ -2,16 +2,24 @@
   "name": "momken-auth",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@12.25.1",
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
-    "typecheck": "pnpm --filter @momken-auth/api typecheck",
-    "test": "pnpm --filter @momken-auth/api test",
-    "build": "pnpm --filter @momken-auth/api build",
-    "lint": "pnpm --filter @momken-auth/api lint",
-    "dev": "pnpm --filter @momken-auth/api start:dev",
-    "test:e2e": "pnpm --filter @momken-auth/api test:e2e"
+    "typecheck": "npm run typecheck --workspace=apps/api && npm run typecheck --workspace=apps/admin",
+    "test": "npm run test --workspace=apps/api",
+    "build": "npm run build --workspace=apps/api && npm run build --workspace=apps/admin",
+    "lint": "npm run lint --workspace=apps/api && npm run lint --workspace=apps/admin",
+    "dev": "node scripts/dev.mjs",
+    "start": "node scripts/start.mjs",
+    "test:e2e": "npm run test:e2e --workspace=apps/api"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "esbuild@0.18.20": "0.25.12",
+    "minimatch@11.0.9": "11.0.10"
   }
 }

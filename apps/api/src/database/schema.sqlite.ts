@@ -10,6 +10,7 @@ export const principals = sqliteTable('principals', {
   id: text('id').primaryKey(),
   subject: text('subject').notNull().unique(),
   displayName: text('display_name'),
+  role: text('role').notNull().default('member'),
   status: text('status').notNull().default('active'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
@@ -23,6 +24,21 @@ export const emailAddresses = sqliteTable('email_addresses', {
   email: text('email').notNull(),
   normalizedEmail: text('normalized_email').notNull().unique(),
   verifiedAt: integer('verified_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const qrLoginSessions = sqliteTable('qr_login_sessions', {
+  id: text('id').primaryKey(),
+  pollTokenHash: text('poll_token_hash').notNull().unique(),
+  codeHash: text('code_hash').notNull().unique(),
+  status: text('status').notNull().default('pending'),
+  approvedByPrincipalId: text('approved_by_principal_id').references(
+    () => principals.id,
+    { onDelete: 'cascade' },
+  ),
+  userAgent: text('user_agent'),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
@@ -42,6 +58,11 @@ export const applicationClients = sqliteTable('application_clients', {
   clientId: text('client_id').notNull().unique(),
   name: text('name').notNull(),
   clientType: text('client_type').notNull(),
+  clientSecretHash: text('client_secret_hash'),
+  redirectUrisJson: text('redirect_uris_json').notNull().default('[]'),
+  allowedScopesJson: text('allowed_scopes_json')
+    .notNull()
+    .default('["openid","profile","email"]'),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
@@ -146,3 +167,51 @@ export const signingKeys = sqliteTable(
       .where(sql`${table.status} = 'active'`),
   ],
 );
+
+export const oauthAuthorizationCodes = sqliteTable(
+  'oauth_authorization_codes',
+  {
+    id: text('id').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => applicationClients.clientId, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull().unique(),
+    redirectUri: text('redirect_uri').notNull(),
+    scope: text('scope').notNull(),
+    nonce: text('nonce'),
+    codeChallenge: text('code_challenge').notNull(),
+    codeChallengeMethod: text('code_challenge_method').notNull(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+);
+
+export const oauthTokenFamilies = sqliteTable('oauth_token_families', {
+  id: text('id').primaryKey(),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => applicationClients.clientId, { onDelete: 'cascade' }),
+  principalId: text('principal_id')
+    .notNull()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  scope: text('scope').notNull(),
+  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const oauthTokens = sqliteTable('oauth_tokens', {
+  id: text('id').primaryKey(),
+  familyId: text('family_id')
+    .notNull()
+    .references(() => oauthTokenFamilies.id, { onDelete: 'cascade' }),
+  tokenType: text('token_type').notNull(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
+  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+});

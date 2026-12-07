@@ -1,19 +1,35 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export function validateEncryptionKey(): void {
   encryptionKey();
 }
 
+export function isEncryptionKeyConfigured(): boolean {
+  try {
+    encryptionKey();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function encryptionKey(): Buffer {
   const configured = process.env.AUTH_ENCRYPTION_KEY;
-  if (!configured) throw new Error('AUTH_ENCRYPTION_KEY is required for MFA');
+  if (!configured) {
+    throw new ServiceUnavailableException(
+      'AUTH_ENCRYPTION_KEY is required for MFA',
+    );
+  }
   const key = Buffer.from(configured, 'base64');
   if (
     key.length !== 32 ||
     key.toString('base64').replace(/=+$/g, '') !==
       configured.replace(/=+$/g, '')
   ) {
-    throw new Error('AUTH_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+    throw new ServiceUnavailableException(
+      'AUTH_ENCRYPTION_KEY must be a base64-encoded 32-byte key',
+    );
   }
   return key;
 }

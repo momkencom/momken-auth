@@ -1,12 +1,16 @@
 import {
+  BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { argon2id, hash, verify, type HashOptions } from 'argon2';
+import { hash, verify, type Options } from '@node-rs/argon2';
 import { DatabaseService } from '../database/database.service.js';
 import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
@@ -17,9 +21,12 @@ const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const QR_LOGIN_TTL_MS = 2 * 60 * 1000;
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+const LOCKOUT_MAX_FAILURES = 10;
 const MFA_RECOVERY_CODE_COUNT = 10;
-const ARGON2_OPTIONS: HashOptions = {
-  type: argon2id,
+export const ARGON2_OPTIONS: Options = {
+  algorithm: 2,
   memoryCost: 19456,
   timeCost: 2,
   parallelism: 1,
@@ -221,6 +228,9 @@ export class AuthService {
       [email],
     );
     const principal = lookup.rows[0];
+    if (principal) {
+      await this.assertAccountNotLocked(principal.id);
+    }
     const passwordMatches = principal
       ? await verify(principal.secret_hash, input.password).catch(() => false)
       : await verify(await DUMMY_PASSWORD_HASH, input.password).catch(
@@ -340,7 +350,12 @@ export class AuthService {
         now,
       ],
     );
-    const label = encodeURIComponent(`Momken Auth:${principalId}`);
+    const emailLookup = await this.database.query<{ email: string | null }>(
+      'SELECT email FROM email_addresses WHERE principal_id = ? LIMIT 1',
+      [principalId],
+    );
+    const accountIdentifier = emailLookup.rows[0]?.email ?? principalId;
+    const label = encodeURIComponent(`Momken Auth:${accountIdentifier}`);
     const issuer = encodeURIComponent('Momken Auth');
     const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
     return { secret, otpauthUrl };
@@ -424,6 +439,8 @@ export class AuthService {
     const challenge = challenges.rows[0];
     if (!challenge)
       throw new UnauthorizedException('Invalid or expired MFA challenge');
+
+    await this.assertAccountNotLocked(challenge.principal_id);
 
     let totpStep: number | undefined;
     if (input.code) {
@@ -672,17 +689,795 @@ export class AuthService {
     return { reset: true };
   }
 
-  async authenticateSession(token: string): Promise<{ principalId: string }> {
+  async authenticateSession(
+    token: string,
+  ): Promise<{ principalId: string; role: string }> {
     const now = Date.now();
-    const sessions = await this.database.query<{ principal_id: string }>(
-      `SELECT s.principal_id FROM auth_sessions s
+    const sessions = await this.database.query<{
+      principal_id: string;
+      role: string;
+    }>(
+      `SELECT s.principal_id, p.role FROM auth_sessions s
        INNER JOIN principals p ON p.id = s.principal_id
        WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND p.status = 'active' LIMIT 1`,
       [digest(token), now],
     );
     const session = sessions.rows[0];
     if (!session) throw new UnauthorizedException('Invalid session');
-    return { principalId: session.principal_id };
+    return { principalId: session.principal_id, role: session.role };
+  }
+
+  async getPrincipalProfile(principalId: string): Promise<{
+    principalId: string;
+    role: string;
+    email: string | null;
+    displayName: string | null;
+  }> {
+    const rows = await this.database.query<{
+      id: string;
+      role: string;
+      display_name: string | null;
+      email: string | null;
+    }>(
+      `SELECT p.id, p.role, p.display_name, e.email
+       FROM principals p
+       LEFT JOIN email_addresses e ON e.principal_id = p.id
+       WHERE p.id = ? LIMIT 1`,
+      [principalId],
+    );
+    const record = rows.rows[0];
+    if (!record) throw new UnauthorizedException('Invalid session');
+    return {
+      principalId: record.id,
+      role: record.role,
+      email: record.email,
+      displayName: record.display_name,
+    };
+  }
+
+  async getAdminBootstrapStatus(): Promise<{
+    bootstrapRequired: boolean;
+    adminEmail: string;
+  }> {
+    const adminEmail = normalizeEmail(
+      process.env.ADMIN_SEED_EMAIL?.trim() || 'admin@momken.com',
+    );
+    if (process.env.ADMIN_SEED_PASSWORD?.trim()) {
+      return { bootstrapRequired: false, adminEmail };
+    }
+    const existing = await this.database.query<{ id: string }>(
+      "SELECT id FROM principals WHERE role = 'admin' LIMIT 1",
+    );
+    return {
+      bootstrapRequired: existing.rows.length === 0,
+      adminEmail,
+    };
+  }
+
+  async bootstrapAdmin(
+    password: string,
+    displayName?: string,
+  ): Promise<{ bootstrapped: true; email: string }> {
+    if (process.env.ADMIN_SEED_PASSWORD?.trim()) {
+      throw new ConflictException(
+        'Admin bootstrap is disabled when ADMIN_SEED_PASSWORD is set',
+      );
+    }
+    const adminEmail = normalizeEmail(
+      process.env.ADMIN_SEED_EMAIL?.trim() || 'admin@momken.com',
+    );
+    const passwordHash = await hash(password, ARGON2_OPTIONS);
+    const now = Date.now();
+    const principalId = randomUUID();
+
+    await this.database.transaction(async (query) => {
+      const existingAdmin = await query<{ id: string }>(
+        "SELECT id FROM principals WHERE role = 'admin' LIMIT 1",
+      );
+      if (existingAdmin.rows.length > 0) {
+        throw new ConflictException('Administrator account already exists');
+      }
+      const existingEmail = await query<{ principal_id: string }>(
+        'SELECT principal_id FROM email_addresses WHERE normalized_email = ? LIMIT 1',
+        [adminEmail],
+      );
+      if (existingEmail.rows.length > 0) {
+        throw new ConflictException('Administrator email is already registered');
+      }
+
+      await query(
+        'INSERT INTO principals (id, subject, display_name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          principalId,
+          randomUUID(),
+          displayName?.trim() || 'Administrator',
+          'admin',
+          'active',
+          now,
+          now,
+        ],
+      );
+      await query(
+        'INSERT INTO email_addresses (id, principal_id, email, normalized_email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), principalId, adminEmail, adminEmail, now, now],
+      );
+      await query(
+        'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [randomUUID(), principalId, 'password', passwordHash, now, now],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'identity.admin_bootstrapped',
+          'success',
+          JSON.stringify({ method: 'bootstrap' }),
+          now,
+        ],
+      );
+    });
+
+    return { bootstrapped: true, email: adminEmail };
+  }
+
+  async listSessions(
+    principalId: string,
+    currentToken: string,
+  ): Promise<{
+    sessions: Array<{
+      id: string;
+      createdAt: Date;
+      expiresAt: Date;
+      current: boolean;
+    }>;
+  }> {
+    const now = Date.now();
+    const currentHash = digest(currentToken);
+    const rows = await this.database.query<{
+      id: string;
+      token_hash: string;
+      expires_at: number;
+      created_at: number;
+    }>(
+      'SELECT id, token_hash, expires_at, created_at FROM auth_sessions WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC',
+      [principalId, now],
+    );
+    return {
+      sessions: rows.rows.map((row) => ({
+        id: row.id,
+        createdAt: new Date(row.created_at),
+        expiresAt: new Date(row.expires_at),
+        current: row.token_hash === currentHash,
+      })),
+    };
+  }
+
+  async revokeSession(
+    principalId: string,
+    sessionId: string,
+  ): Promise<{ revoked: true }> {
+    const now = Date.now();
+    const result = await this.database.transaction(async (query) => {
+      const updated = await query(
+        'UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND principal_id = ? AND revoked_at IS NULL',
+        [now, sessionId, principalId],
+      );
+      if (updated.rowCount !== 1) return false;
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.session_revoked',
+          'success',
+          JSON.stringify({ sessionId }),
+          now,
+        ],
+      );
+      return true;
+    });
+    if (!result) throw new NotFoundException('Active session not found');
+    return { revoked: true };
+  }
+
+  async disableTotp(
+    principalId: string,
+    input: { currentPassword: string; code?: string; recoveryCode?: string },
+  ): Promise<{ disabled: true }> {
+    if (Boolean(input.code) === Boolean(input.recoveryCode)) {
+      throw new UnprocessableEntityException('Provide exactly one MFA code');
+    }
+    const credentials = await this.database.query<{ secret_hash: string }>(
+      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+      [principalId],
+    );
+    const credential = credentials.rows[0];
+    if (
+      !credential ||
+      !(await verify(credential.secret_hash, input.currentPassword).catch(
+        () => false,
+      ))
+    ) {
+      throw new UnauthorizedException('Reauthentication required');
+    }
+
+    const factors = await this.database.query<{
+      id: string;
+      encrypted_secret: string;
+      last_used_step: number | null;
+    }>(
+      'SELECT id, encrypted_secret, last_used_step FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+      [principalId],
+    );
+    const factor = factors.rows[0];
+    if (!factor) {
+      throw new UnprocessableEntityException('TOTP is not enabled');
+    }
+
+    const now = Date.now();
+    if (input.code) {
+      const check = verifyTotp(
+        decryptSecret(factor.encrypted_secret),
+        input.code,
+        now,
+      );
+      if (
+        !check.valid ||
+        (factor.last_used_step !== null && check.step <= factor.last_used_step)
+      ) {
+        await this.recordMfaFailure(principalId, 'totp_disable');
+        throw new UnauthorizedException(
+          'Invalid or already used authenticator code',
+        );
+      }
+    }
+
+    await this.database.transaction(async (query) => {
+      if (input.recoveryCode) {
+        const consumedCode = await query(
+          'UPDATE mfa_recovery_codes SET consumed_at = ? WHERE principal_id = ? AND code_hash = ? AND consumed_at IS NULL',
+          [now, principalId, digest(input.recoveryCode.trim().toUpperCase())],
+        );
+        if (consumedCode.rowCount !== 1) {
+          throw new UnauthorizedException(
+            'Invalid or already used recovery code',
+          );
+        }
+      }
+      await query('DELETE FROM mfa_recovery_codes WHERE principal_id = ?', [
+        principalId,
+      ]);
+      await query('DELETE FROM mfa_totp_factors WHERE principal_id = ?', [
+        principalId,
+      ]);
+      await query(
+        'UPDATE mfa_login_challenges SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
+        [now, principalId],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.mfa_disabled',
+          'success',
+          JSON.stringify({ factor: 'totp' }),
+          now,
+        ],
+      );
+    });
+
+    return { disabled: true };
+  }
+
+  async regenerateRecoveryCodes(
+    principalId: string,
+    currentPassword: string,
+  ): Promise<{ recoveryCodes: string[] }> {
+    const credentials = await this.database.query<{ secret_hash: string }>(
+      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+      [principalId],
+    );
+    const credential = credentials.rows[0];
+    if (
+      !credential ||
+      !(await verify(credential.secret_hash, currentPassword).catch(
+        () => false,
+      ))
+    ) {
+      throw new UnauthorizedException('Reauthentication required');
+    }
+
+    const factors = await this.database.query<{ id: string }>(
+      'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+      [principalId],
+    );
+    if (factors.rows.length === 0) {
+      throw new UnprocessableEntityException('TOTP is not enabled');
+    }
+
+    const recoveryCodes = Array.from({ length: MFA_RECOVERY_CODE_COUNT }, () =>
+      randomBytes(10).toString('hex').toUpperCase(),
+    );
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      await query('DELETE FROM mfa_recovery_codes WHERE principal_id = ?', [
+        principalId,
+      ]);
+      for (const code of recoveryCodes) {
+        await query(
+          'INSERT INTO mfa_recovery_codes (id, principal_id, code_hash, consumed_at, created_at) VALUES (?, ?, ?, NULL, ?)',
+          [randomUUID(), principalId, digest(code), now],
+        );
+      }
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.mfa_recovery_codes_regenerated',
+          'success',
+          JSON.stringify({ recoveryCodeCount: recoveryCodes.length }),
+          now,
+        ],
+      );
+    });
+
+    return { recoveryCodes };
+  }
+
+  async resendVerificationEmail(emailInput: string): Promise<{ accepted: true }> {
+    const email = normalizeEmail(emailInput);
+    const lookup = await this.database.query<{
+      id: string;
+      verified_at: number | null;
+      status: string;
+    }>(
+      `SELECT p.id, e.verified_at, p.status
+       FROM email_addresses e
+       INNER JOIN principals p ON p.id = e.principal_id
+       WHERE e.normalized_email = ? LIMIT 1`,
+      [email],
+    );
+    const record = lookup.rows[0];
+    if (record && record.status === 'active' && record.verified_at === null) {
+      const appUrl = publicAppUrl();
+      const verificationToken = createOpaqueToken();
+      const now = Date.now();
+      await this.database.transaction(async (query) => {
+        await query(
+          'UPDATE email_verification_tokens SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
+          [now, record.id],
+        );
+        await query(
+          'INSERT INTO email_verification_tokens (id, principal_id, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+          [
+            randomUUID(),
+            record.id,
+            digest(verificationToken),
+            now + VERIFICATION_TTL_MS,
+            now,
+          ],
+        );
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            record.id,
+            'identity.verification_resent',
+            'success',
+            JSON.stringify({ method: 'email' }),
+            now,
+          ],
+        );
+      });
+      const link = `${appUrl}/verify-email?token=${encodeURIComponent(verificationToken)}`;
+      await this.sendEmailWithoutAccountDisclosure(
+        record.id,
+        {
+          to: email,
+          subject: 'Verify your Momken Auth email',
+          text: `Verify your email address by opening this link: ${link}\nThis link expires in 24 hours.`,
+        },
+        'email_verification',
+      );
+    }
+    return { accepted: true };
+  }
+
+  async updateProfile(
+    principalId: string,
+    displayName?: string,
+  ): Promise<{
+    principalId: string;
+    role: string;
+    email: string | null;
+    displayName: string | null;
+  }> {
+    const normalizedName = displayName?.trim() || null;
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      await query(
+        'UPDATE principals SET display_name = ?, updated_at = ? WHERE id = ?',
+        [normalizedName, now, principalId],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'identity.profile_updated',
+          'success',
+          JSON.stringify({ hasDisplayName: normalizedName !== null }),
+          now,
+        ],
+      );
+    });
+    return this.getPrincipalProfile(principalId);
+  }
+
+  async changePassword(
+    principalId: string,
+    currentPassword: string,
+    newPassword: string,
+    currentSessionToken: string,
+  ): Promise<{ changed: true }> {
+    if (currentPassword === newPassword) {
+      throw new BadRequestException(
+        'New password must be different from current password',
+      );
+    }
+    const credentials = await this.database.query<{ secret_hash: string }>(
+      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+      [principalId],
+    );
+    const credential = credentials.rows[0];
+    if (
+      !credential ||
+      !(await verify(credential.secret_hash, currentPassword).catch(
+        () => false,
+      ))
+    ) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      await query(
+        "UPDATE credentials SET secret_hash = ?, updated_at = ? WHERE principal_id = ? AND kind = 'password'",
+        [passwordHash, now, principalId],
+      );
+      await query(
+        'UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL AND token_hash <> ?',
+        [now, principalId, digest(currentSessionToken)],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.password_changed',
+          'success',
+          JSON.stringify({ otherSessionsRevoked: true }),
+          now,
+        ],
+      );
+    });
+
+    return { changed: true };
+  }
+
+  async listPrincipalGrants(principalId: string): Promise<{
+    grants: Array<{
+      id: string;
+      clientId: string;
+      clientName: string;
+      scope: string;
+      createdAt: Date;
+    }>;
+  }> {
+    const rows = await this.database.query<{
+      id: string;
+      client_id: string;
+      client_name: string;
+      scope: string;
+      created_at: number;
+    }>(
+      `SELECT f.id, f.client_id, c.name AS client_name, f.scope, f.created_at
+       FROM oauth_token_families f
+       INNER JOIN application_clients c ON c.client_id = f.client_id
+       WHERE f.principal_id = ? AND f.revoked_at IS NULL
+       ORDER BY f.created_at DESC`,
+      [principalId],
+    );
+    return {
+      grants: rows.rows.map((row) => ({
+        id: row.id,
+        clientId: row.client_id,
+        clientName: row.client_name,
+        scope: row.scope,
+        createdAt: new Date(row.created_at),
+      })),
+    };
+  }
+
+  async revokePrincipalGrant(
+    principalId: string,
+    familyId: string,
+  ): Promise<{ revoked: true }> {
+    const now = Date.now();
+    const updated = await this.database.transaction(async (query) => {
+      const result = await query(
+        'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND principal_id = ? AND revoked_at IS NULL',
+        [now, familyId, principalId],
+      );
+      if (result.rowCount !== 1) return false;
+      await query(
+        'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
+        [now, familyId],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'oauth.grant_revoked',
+          'success',
+          JSON.stringify({ familyId }),
+          now,
+        ],
+      );
+      return true;
+    });
+    if (!updated) throw new NotFoundException('Active grant not found');
+    return { revoked: true };
+  }
+
+  async createQrLoginSession(userAgent?: string): Promise<{
+    qrSessionId: string;
+    pollSecret: string;
+    code: string;
+    approveUrl: string;
+    expiresAt: Date;
+  }> {
+    const qrSessionId = randomUUID();
+    const pollSecret = createOpaqueToken();
+    const code = createOpaqueToken();
+    const now = Date.now();
+    const expiresAt = now + QR_LOGIN_TTL_MS;
+    const cleanAgent = userAgent?.trim().slice(0, 160) || null;
+    const appUrl = publicAppUrl();
+
+    await this.database.transaction(async (query) => {
+      await query(
+        `INSERT INTO qr_login_sessions
+         (id, poll_token_hash, code_hash, status, approved_by_principal_id, user_agent, expires_at, consumed_at, created_at)
+         VALUES (?, ?, ?, 'pending', NULL, ?, ?, NULL, ?)`,
+        [
+          qrSessionId,
+          digest(pollSecret),
+          digest(code),
+          cleanAgent,
+          expiresAt,
+          now,
+        ],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, NULL, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          'auth.qr_login_created',
+          'pending',
+          JSON.stringify({ qrSessionId }),
+          now,
+        ],
+      );
+    });
+
+    return {
+      qrSessionId,
+      pollSecret,
+      code,
+      approveUrl: `${appUrl}/qr-approve?code=${encodeURIComponent(code)}`,
+      expiresAt: new Date(expiresAt),
+    };
+  }
+
+  async inspectQrLoginCode(code: string): Promise<{
+    status: 'pending' | 'approved' | 'denied' | 'consumed' | 'expired';
+    userAgent: string | null;
+    expiresAt: Date;
+    createdAt: Date;
+  }> {
+    const rows = await this.database.query<{
+      status: string;
+      user_agent: string | null;
+      expires_at: number;
+      created_at: number;
+    }>(
+      'SELECT status, user_agent, expires_at, created_at FROM qr_login_sessions WHERE code_hash = ? LIMIT 1',
+      [digest(code)],
+    );
+    const record = rows.rows[0];
+    if (!record) {
+      throw new NotFoundException('QR sign-in request not found');
+    }
+    const isExpired = record.expires_at <= Date.now();
+    const normalizedStatus =
+      isExpired && record.status === 'pending'
+        ? 'expired'
+        : (record.status as
+            | 'pending'
+            | 'approved'
+            | 'denied'
+            | 'consumed'
+            | 'expired');
+    return {
+      status: normalizedStatus,
+      userAgent: record.user_agent,
+      expiresAt: new Date(record.expires_at),
+      createdAt: new Date(record.created_at),
+    };
+  }
+
+  async approveQrLogin(
+    principalId: string,
+    code: string,
+  ): Promise<{ approved: true }> {
+    const now = Date.now();
+    const updated = await this.database.transaction(async (query) => {
+      const principalsRows = await query<{ status: string }>(
+        'SELECT status FROM principals WHERE id = ? LIMIT 1',
+        [principalId],
+      );
+      if (principalsRows.rows[0]?.status !== 'active') {
+        throw new UnauthorizedException('Principal is inactive');
+      }
+      const result = await query(
+        "UPDATE qr_login_sessions SET status = 'approved', approved_by_principal_id = ? WHERE code_hash = ? AND status = 'pending' AND expires_at > ?",
+        [principalId, digest(code), now],
+      );
+      if (result.rowCount !== 1) return false;
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.qr_login_approved',
+          'success',
+          JSON.stringify({}),
+          now,
+        ],
+      );
+      return true;
+    });
+    if (!updated) {
+      throw new UnprocessableEntityException(
+        'QR sign-in request is invalid, already processed, or expired',
+      );
+    }
+    return { approved: true };
+  }
+
+  async denyQrLogin(
+    principalId: string,
+    code: string,
+  ): Promise<{ denied: true }> {
+    const now = Date.now();
+    const updated = await this.database.transaction(async (query) => {
+      const result = await query(
+        "UPDATE qr_login_sessions SET status = 'denied' WHERE code_hash = ? AND status = 'pending' AND expires_at > ?",
+        [digest(code), now],
+      );
+      if (result.rowCount !== 1) return false;
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.qr_login_denied',
+          'success',
+          JSON.stringify({}),
+          now,
+        ],
+      );
+      return true;
+    });
+    if (!updated) {
+      throw new UnprocessableEntityException(
+        'QR sign-in request is invalid, already processed, or expired',
+      );
+    }
+    return { denied: true };
+  }
+
+  async pollQrLogin(
+    qrSessionId: string,
+    pollSecret: string,
+  ): Promise<
+    | { status: 'pending'; expiresAt: Date }
+    | { status: 'denied' | 'expired' }
+    | {
+        status: 'authenticated';
+        token: string;
+        expiresAt: Date;
+        principalId: string;
+      }
+  > {
+    const now = Date.now();
+    const rows = await this.database.query<{
+      id: string;
+      status: string;
+      approved_by_principal_id: string | null;
+      expires_at: number;
+    }>(
+      'SELECT id, status, approved_by_principal_id, expires_at FROM qr_login_sessions WHERE id = ? AND poll_token_hash = ? LIMIT 1',
+      [qrSessionId, digest(pollSecret)],
+    );
+    const record = rows.rows[0];
+    if (!record) {
+      throw new UnauthorizedException('Invalid QR sign-in session');
+    }
+    if (record.expires_at <= now || record.status === 'consumed') {
+      return { status: 'expired' };
+    }
+    if (record.status === 'denied') {
+      return { status: 'denied' };
+    }
+    if (record.status === 'pending' || !record.approved_by_principal_id) {
+      return { status: 'pending', expiresAt: new Date(record.expires_at) };
+    }
+
+    const sessionToken = createOpaqueToken();
+    const sessionExpiresAt = now + SESSION_TTL_MS;
+    const principalId = record.approved_by_principal_id;
+
+    await this.database.transaction(async (query) => {
+      const principalRow = await query<{ status: string }>(
+        'SELECT status FROM principals WHERE id = ? LIMIT 1',
+        [principalId],
+      );
+      if (principalRow.rows[0]?.status !== 'active') {
+        throw new UnauthorizedException('Approved principal is inactive');
+      }
+      const consumed = await query(
+        "UPDATE qr_login_sessions SET status = 'consumed', consumed_at = ? WHERE id = ? AND status = 'approved' AND expires_at > ?",
+        [now, record.id, now],
+      );
+      if (consumed.rowCount !== 1) {
+        throw new UnauthorizedException('QR sign-in session already consumed');
+      }
+      await query(
+        'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
+        [
+          randomUUID(),
+          principalId,
+          digest(sessionToken),
+          sessionExpiresAt,
+          now,
+        ],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.login',
+          'success',
+          JSON.stringify({ method: 'qr_code', qrSessionId: record.id }),
+          now,
+        ],
+      );
+    });
+
+    return {
+      status: 'authenticated',
+      token: sessionToken,
+      expiresAt: new Date(sessionExpiresAt),
+      principalId,
+    };
   }
 
   async logout(token: string): Promise<void> {
@@ -690,6 +1485,51 @@ export class AuthService {
       'UPDATE auth_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL',
       [Date.now(), digest(token)],
     );
+  }
+
+  private async assertAccountNotLocked(principalId: string): Promise<void> {
+    const now = Date.now();
+    const windowStart = now - LOCKOUT_WINDOW_MS;
+    const rows = await this.database.query<{
+      event_type: string;
+      outcome: string;
+    }>(
+      `SELECT event_type, outcome
+       FROM audit_events
+       WHERE actor_principal_id = ?
+         AND occurred_at > ?
+         AND (
+           (event_type IN ('auth.login', 'auth.mfa_challenge') AND outcome = 'failure')
+           OR (event_type IN ('auth.login', 'auth.password_reset_completed') AND outcome = 'success')
+         )
+       ORDER BY occurred_at DESC
+       LIMIT 20`,
+      [principalId, windowStart],
+    );
+
+    let consecutiveFailures = 0;
+    for (const row of rows.rows) {
+      if (row.outcome === 'success') break;
+      consecutiveFailures += 1;
+    }
+
+    if (consecutiveFailures >= LOCKOUT_MAX_FAILURES) {
+      await this.database.query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.lockout_triggered',
+          'failure',
+          JSON.stringify({ consecutiveFailures }),
+          now,
+        ],
+      );
+      throw new HttpException(
+        'Too many failed sign-in attempts. Try again in 15 minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
   }
 
   private async recordMfaFailure(

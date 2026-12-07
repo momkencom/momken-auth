@@ -30,6 +30,7 @@ The development launcher starts the API on port `3001` and the admin app on `0.0
 | POST | `/v1/auth/password-reset/confirm` | Consume reset token and revoke active sessions and MFA challenges |
 | GET | `/v1/auth/sessions` | List the signed-in user's sessions |
 | POST | `/v1/auth/sessions/:sessionId/revoke` | Revoke a session |
+| POST | `/v1/auth/sessions/revoke-all` | Revoke every active session, including the current session, and clear its cookie |
 | GET | `/v1/auth/grants` | List the signed-in user's OAuth grants |
 | POST | `/v1/auth/grants/:familyId/revoke` | Revoke an OAuth grant family |
 | POST | `/v1/auth/qr/create` | Create a short-lived QR sign-in request |

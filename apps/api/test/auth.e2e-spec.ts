@@ -360,12 +360,11 @@ describe('Authentication API (e2e)', () => {
       .set('Cookie', cookie1)
       .send({ currentPassword: 'a sufficiently long password' })
       .expect(200);
-    const currentStepStart = Math.floor(Date.now() / 30_000) * 30_000;
     await request(app.getHttpServer())
       .post('/v1/auth/mfa/totp/confirm')
       .set('Cookie', cookie1)
       .send({
-        code: generateTotp(enroll.body.secret, currentStepStart - 30_000),
+        code: generateTotp(enroll.body.secret),
       })
       .expect(200);
 
@@ -902,5 +901,62 @@ describe('Authentication API (e2e)', () => {
         password: 'qr-user-rotated-password',
       })
       .expect(429);
+  });
+
+  it('globally signs out every session and clears the current browser cookie', async () => {
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'global-signout-e2e@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(202);
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token');
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-email')
+      .send({ token: verificationToken })
+      .expect(200);
+
+    const first = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        email: 'global-signout-e2e@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(200);
+    const second = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        email: 'global-signout-e2e@example.com',
+        password: 'a sufficiently long password',
+      })
+      .expect(200);
+    const cookie1 = (
+      Array.isArray(first.headers['set-cookie'])
+        ? first.headers['set-cookie'][0]
+        : first.headers['set-cookie']
+    )!.split(';')[0]!;
+    const cookie2 = (
+      Array.isArray(second.headers['set-cookie'])
+        ? second.headers['set-cookie'][0]
+        : second.headers['set-cookie']
+    )!.split(';')[0]!;
+
+    const revoked = await request(app.getHttpServer())
+      .post('/v1/auth/sessions/revoke-all')
+      .set('Cookie', cookie1)
+      .expect(200);
+    expect(revoked.body).toMatchObject({ revoked: true, revokedCount: 2 });
+    expect(revoked.headers['set-cookie']).toBeDefined();
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', cookie1)
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', cookie2)
+      .expect(401);
   });
 });

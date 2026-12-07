@@ -339,6 +339,18 @@ export class AuthController {
     return this.auth.listSessions(principalId, token);
   }
 
+  @Post('sessions/revoke-all')
+  @HttpCode(HttpStatus.OK)
+  async revokeAllSessions(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { principalId } = await this.requireSession(request);
+    const result = await this.auth.revokeAllSessions(principalId);
+    response.clearCookie(SESSION_COOKIE, this.buildCookieOptions(request));
+    return result;
+  }
+
   @Post('sessions/:sessionId/revoke')
   @HttpCode(HttpStatus.OK)
   async revokeSession(

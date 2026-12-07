@@ -419,6 +419,46 @@ describe('AuthService', () => {
     expect(challenges.rows[0]?.consumed_at).not.toBeNull();
   });
 
+  it('revokes every active session for a principal during global sign-out', async () => {
+    await auth.register({
+      email: 'global-signout@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const first = await auth.login({
+      email: 'global-signout@example.com',
+      password: TEST_PASSWORD,
+    });
+    const second = await auth.login({
+      email: 'global-signout@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (first.kind !== 'session' || second.kind !== 'session')
+      throw new Error('Expected sessions');
+
+    await expect(
+      auth.revokeAllSessions(first.principalId),
+    ).resolves.toMatchObject({ revoked: true });
+    await expect(auth.authenticateSession(first.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    await expect(auth.authenticateSession(second.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    const events = await database.query<{
+      event_type: string;
+      outcome: string;
+    }>(
+      "SELECT event_type, outcome FROM audit_events WHERE event_type = 'auth.sessions_revoked'",
+    );
+    expect(events.rows).toEqual([
+      { event_type: 'auth.sessions_revoked', outcome: 'success' },
+    ]);
+  });
+
   it('resets a password once and revokes existing sessions', async () => {
     await auth.register({
       email: 'user@example.com',

@@ -1,0 +1,24 @@
+# Phase 5C — Enterprise Session & Identity Policies
+
+## Delivered in this increment
+
+- Added `POST /v1/auth/sessions/revoke-all` for global sign-out across all active sessions belonging to the authenticated principal.
+- Revokes the current session and every other unexpired session atomically; expired and already-revoked rows are left unchanged.
+- Clears the browser session cookie after the revocation transaction succeeds.
+- Writes an `auth.sessions_revoked` audit event with the number of sessions revoked; no bearer token or credential data is recorded.
+- Added service-level regression coverage proving that multiple session tokens become unusable after global sign-out.
+
+## Existing session controls
+
+- Session listing and per-session revocation remain available.
+- Password changes revoke all sessions except the current session.
+- Password reset revokes all active sessions and pending MFA challenges.
+
+## Remaining work
+
+- Configurable absolute and idle session lifetimes, with database-backed last-activity tracking.
+- Concurrent-session limits and configurable password policy/history.
+- Recovery hardening, suspicious-login signals, and risk-based step-up authentication.
+- Browser-level verification of the global sign-out flow and cross-instance PostgreSQL behavior.
+
+No production database was migrated and no production service was deployed.

@@ -782,7 +782,9 @@ export class AuthService {
         [adminEmail],
       );
       if (existingEmail.rows.length > 0) {
-        throw new ConflictException('Administrator email is already registered');
+        throw new ConflictException(
+          'Administrator email is already registered',
+        );
       }
 
       await query(
@@ -851,6 +853,30 @@ export class AuthService {
         current: row.token_hash === currentHash,
       })),
     };
+  }
+
+  async revokeAllSessions(
+    principalId: string,
+  ): Promise<{ revoked: true; revokedCount: number }> {
+    const now = Date.now();
+    return this.database.transaction(async (query) => {
+      const updated = await query(
+        'UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ?',
+        [now, principalId, now],
+      );
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.sessions_revoked',
+          'success',
+          JSON.stringify({ revokedCount: updated.rowCount }),
+          now,
+        ],
+      );
+      return { revoked: true as const, revokedCount: updated.rowCount };
+    });
   }
 
   async revokeSession(
@@ -1027,7 +1053,9 @@ export class AuthService {
     return { recoveryCodes };
   }
 
-  async resendVerificationEmail(emailInput: string): Promise<{ accepted: true }> {
+  async resendVerificationEmail(
+    emailInput: string,
+  ): Promise<{ accepted: true }> {
     const email = normalizeEmail(emailInput);
     const lookup = await this.database.query<{
       id: string;
@@ -1309,11 +1337,7 @@ export class AuthService {
       isExpired && record.status === 'pending'
         ? 'expired'
         : (record.status as
-            | 'pending'
-            | 'approved'
-            | 'denied'
-            | 'consumed'
-            | 'expired');
+            'pending' | 'approved' | 'denied' | 'consumed' | 'expired');
     return {
       status: normalizedStatus,
       userAgent: record.user_agent,

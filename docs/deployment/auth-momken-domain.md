@@ -26,7 +26,9 @@ OIDC issuer and endpoints will be:
 
 Do not enable login, passkeys, or production cookies on this hostname until the TLS certificate includes `auth.momken.com` in its Subject Alternative Names and a normal certificate-validating HTTPS request succeeds.
 
-The hostname currently resolves to `164.68.114.231`, but the certificate presented during verification identified only `database.momken.com` (SAN: `database.momken.com`). `curl https://auth.momken.com/` therefore fails certificate hostname validation. A request with certificate verification disabled returned an application redirect to `/login`; this is not proof that the hostname is safely configured.
+The hostname currently resolves to `164.68.114.231`, but the certificate presented during verification identifies only `database.momken.com` (SAN: `database.momken.com`). A normal `curl https://auth.momken.com/` therefore fails certificate hostname validation.
+
+A diagnostic request with certificate verification disabled received a redirect to `/login`, but both `https://auth.momken.com/v1/health` and the OIDC discovery path returned HTML 404 responses rather than the Momken Auth API. On the VPS, ports 3000 and 3001 are already occupied, and their `/v1/health` probes also returned HTML 404 responses. The domain is therefore not currently routed to this repository's API; the existing listeners must be identified and coordinated before assigning Auth ports or changing Nginx.
 
 Before production activation:
 
@@ -36,4 +38,4 @@ Before production activation:
 4. Set the production environment values above, run migrations only after backup and approval, then restart the service.
 5. Verify `/v1/health`, OIDC discovery issuer, JWKS, login, logout, secure cookie attributes, passkey origin, and email links using normal TLS verification.
 
-No DNS, Nginx, certificate, production environment, database, or running service was changed as part of this repository work.
+No DNS, Nginx, certificate, production environment, database, process, or running service was changed as part of this repository work.

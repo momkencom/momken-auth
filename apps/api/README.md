@@ -29,6 +29,7 @@ The API listens on `127.0.0.1:3000` by default. Health endpoint: `GET /v1/health
 | POST | `/v1/auth/mfa/totp/enroll` | Start TOTP enrollment; returns a secret and `otpauth://` URI once |
 | POST | `/v1/auth/mfa/totp/confirm` | Confirm enrollment and receive ten one-time recovery codes |
 | POST | `/v1/auth/mfa/totp/challenge` | Complete password sign-in using a TOTP or unused recovery code |
+| GET | `/v1/.well-known/jwks.json` | Publish public RSA signing keys for token verification |
 
 ## Database
 
@@ -59,6 +60,14 @@ pnpm --filter @momken-auth/api test
 pnpm --filter @momken-auth/api test:e2e
 pnpm --filter @momken-auth/api build
 ```
+
+## OIDC signing-key foundation
+
+- The JWKS endpoint lazily creates a 2048-bit RSA key pair on first use.
+- Private PKCS#8 material is encrypted at rest with AES-256-GCM and `AUTH_ENCRYPTION_KEY`; only public JWK fields are exposed.
+- JWT signing uses RS256 and a stable `kid`.
+- Rotation keeps prior public keys in JWKS with a retiring state so existing tokens remain verifiable.
+- The current rotation operation is an internal service method, not an exposed administrator endpoint. OAuth/OIDC authorization and token endpoints are not implemented yet.
 
 ## MFA behavior
 

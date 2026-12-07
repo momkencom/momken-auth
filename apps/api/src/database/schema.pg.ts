@@ -1,4 +1,11 @@
-import { bigint, boolean, pgTable, text } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  pgTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 export const principals = pgTable('principals', {
   id: text('id').primaryKey(),
@@ -118,3 +125,22 @@ export const mfaLoginChallenges = pgTable('mfa_login_challenges', {
   consumedAt: bigint('consumed_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
+
+export const signingKeys = pgTable(
+  'signing_keys',
+  {
+    id: text('id').primaryKey(),
+    kid: text('kid').notNull().unique(),
+    encryptedPrivateKey: text('encrypted_private_key').notNull(),
+    publicJwkJson: text('public_jwk_json').notNull(),
+    status: text('status').notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    activatedAt: bigint('activated_at', { mode: 'number' }).notNull(),
+    retiredAt: bigint('retired_at', { mode: 'number' }),
+  },
+  (table) => [
+    uniqueIndex('signing_keys_single_active')
+      .on(table.status)
+      .where(sql`${table.status} = 'active'`),
+  ],
+);

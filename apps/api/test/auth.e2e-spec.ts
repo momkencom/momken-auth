@@ -80,6 +80,9 @@ describe('Authentication API (e2e)', () => {
     await database.query(
       'CREATE TABLE mfa_login_challenges (id TEXT PRIMARY KEY, principal_id TEXT NOT NULL REFERENCES principals(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)',
     );
+    await database.query(
+      'CREATE TABLE signing_keys (id TEXT PRIMARY KEY, kid TEXT NOT NULL UNIQUE, encrypted_private_key TEXT NOT NULL, public_jwk_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, activated_at INTEGER NOT NULL, retired_at INTEGER)',
+    );
   });
 
   afterEach(async () => {
@@ -235,6 +238,23 @@ describe('Authentication API (e2e)', () => {
       .get('/v1/auth/me')
       .set('Cookie', secondCookie!.split(';')[0]!)
       .expect(200);
+  });
+
+  it('publishes a public-only JWKS document for OIDC verifiers', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/v1/.well-known/jwks.json')
+      .expect(200);
+    expect(response.headers['content-type']).toContain(
+      'application/jwk-set+json',
+    );
+    expect(response.headers['cache-control']).toContain('max-age=300');
+    expect(response.body.keys).toHaveLength(1);
+    expect(response.body.keys[0]).toMatchObject({
+      kty: 'RSA',
+      alg: 'RS256',
+      use: 'sig',
+    });
+    expect(response.body.keys[0]).not.toHaveProperty('d');
   });
 
   it('rejects weak passwords and unknown DTO properties', async () => {

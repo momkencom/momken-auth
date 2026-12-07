@@ -1,4 +1,10 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 export const principals = sqliteTable('principals', {
   id: text('id').primaryKey(),
@@ -121,3 +127,22 @@ export const mfaLoginChallenges = sqliteTable('mfa_login_challenges', {
   consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
+
+export const signingKeys = sqliteTable(
+  'signing_keys',
+  {
+    id: text('id').primaryKey(),
+    kid: text('kid').notNull().unique(),
+    encryptedPrivateKey: text('encrypted_private_key').notNull(),
+    publicJwkJson: text('public_jwk_json').notNull(),
+    status: text('status').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    activatedAt: integer('activated_at', { mode: 'timestamp_ms' }).notNull(),
+    retiredAt: integer('retired_at', { mode: 'timestamp_ms' }),
+  },
+  (table) => [
+    uniqueIndex('signing_keys_single_active')
+      .on(table.status)
+      .where(sql`${table.status} = 'active'`),
+  ],
+);

@@ -7,6 +7,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { validateEncryptionKey } from './auth/secret-vault.js';
+import { resolveListenHost } from './server-host.js';
 
 async function bootstrap(): Promise<void> {
   if (process.env.NODE_ENV === 'production') validateEncryptionKey();
@@ -38,7 +39,7 @@ async function bootstrap(): Promise<void> {
   );
   app.enableShutdownHooks();
   app.setGlobalPrefix('v1', { exclude: ['/'] });
-  await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
+  await app.listen(Number(process.env.PORT ?? 3000), resolveListenHost());
 }
 
 await bootstrap();

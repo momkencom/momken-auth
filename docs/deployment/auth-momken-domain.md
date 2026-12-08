@@ -2,6 +2,23 @@
 
 Canonical public application URL: `https://auth.momken.com`
 
+## Development instance (active on the development VPS)
+
+The development instance is running independently from other applications on dedicated loopback ports:
+
+- Admin web app: `127.0.0.1:3300` (Next.js development server).
+- API: `127.0.0.1:3301` (NestJS); the API host is configurable with `HOST`, defaulting to `0.0.0.0` for backward compatibility.
+- Same-origin API proxy: `http://127.0.0.1:3300/v1/*` forwards to the API on port `3301`.
+- Development database: `apps/api/.data/momken-auth-domain-dev.sqlite` (separate from the earlier local development database and all production databases).
+- Private runtime environment and encryption key: `/home/barakanid/.config/momken-auth-dev.env` (mode `0600`; never commit or print this file).
+- Logs: `/home/barakanid/.local/log/momken-auth-api.log` and `/home/barakanid/.local/log/momken-auth-admin.log`.
+
+The development process is currently healthy: `/v1/health` returns `200`, OIDC discovery returns issuer `https://auth.momken.com/v1`, and JWKS returns `200` when requested through the admin proxy. These checks were performed against loopback, not through the public hostname.
+
+The API is explicitly bound to `127.0.0.1` via `HOST=127.0.0.1`; the admin app is also bound to loopback. The dedicated ports avoid the existing services on `3000` and `3001`.
+
+**Public hostname activation is still pending on the development VPS:** the current certificate presented for `auth.momken.com` is for `database.momken.com`, and the Nginx virtual host has not been installed. A privileged administrator must install a certificate with `auth.momken.com` in its SAN and add a development-only Nginx server block proxying to `127.0.0.1:3300`. Do not route the domain until normal TLS hostname verification succeeds. No existing Nginx site, certificate, DNS record, or other application process has been changed.
+
 ## Production environment
 
 ```dotenv

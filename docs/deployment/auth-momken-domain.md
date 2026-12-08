@@ -56,3 +56,20 @@ Before production activation:
 5. Verify `/v1/health`, OIDC discovery issuer, JWKS, login, logout, secure cookie attributes, passkey origin, and email links using normal TLS verification.
 
 No DNS, Nginx, certificate, production environment, database, process, or running service was changed as part of this repository work.
+
+## Prepared development Nginx configuration
+
+Two reviewed templates are stored in `deploy/nginx/`:
+
+- `auth.momken.com.http-bootstrap.conf`: temporary HTTP-01 challenge-only server; all other paths return 404.
+- `auth.momken.com.conf`: final HTTP-to-HTTPS redirect and TLS reverse proxy to the development admin app at `127.0.0.1:3300`. The app's `/v1/*` proxy continues to reach the API at `127.0.0.1:3301`.
+
+These files are templates only; neither has been installed or activated. A privileged administrator should first confirm that `auth.momken.com` is intended to route to this development VPS and that inbound TCP 80/443 reach it. Then:
+
+1. Create `/var/www/letsencrypt` and install the HTTP bootstrap server block as `/etc/nginx/sites-available/auth.momken.com`; enable only that site.
+2. Run `nginx -t` and reload Nginx. Verify the ACME challenge path is reachable over plain HTTP.
+3. Issue the hostname-specific certificate with Certbot webroot: `certbot certonly --webroot -w /var/www/letsencrypt -d auth.momken.com`.
+4. Replace the bootstrap server block with `deploy/nginx/auth.momken.com.conf`, then run `nginx -t` and reload Nginx.
+5. Verify `curl -fsS https://auth.momken.com/v1/health`, OIDC discovery, and JWKS with normal TLS verification; confirm the certificate SAN includes `auth.momken.com`.
+
+Do not use `curl -k`, disable certificate verification, or enable HSTS until the valid certificate is installed. Do not copy or modify another domain's certificate. These instructions do not authorize production routing; this virtual host targets only the isolated development ports 3300/3301.

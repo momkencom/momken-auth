@@ -1,0 +1,96 @@
+name: momken-auth
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-momken_auth}
+      POSTGRES_USER: ${POSTGRES_USER:-momken_auth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - momken-auth-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-momken_auth} -d ${POSTGRES_DB:-momken_auth}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: momken-auth:development
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      MOMKEN_API_PORT: "3001"
+      MOMKEN_API_URL: http://127.0.0.1:3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-momken_auth}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-momken_auth}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://auth.momken.com}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
+      AUTH_SESSION_TTL_MS: ${AUTH_SESSION_TTL_MS:-43200000}
+      AUTH_SESSION_IDLE_TIMEOUT_MS: ${AUTH_SESSION_IDLE_TIMEOUT_MS:-1800000}
+      ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-auth.momken.com}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Momken Auth}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-https://auth.momken.com}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "Promise.all([fetch('http://127.0.0.1:3001/v1/ready'),fetch('http://127.0.0.1:3000/')]).then(r=>{if(r.some(x=>!x.ok))process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    networks:
+      - backend
+      - coolify
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.momken-auth-http.rule=Host(`auth.momken.com`)
+      - traefik.http.routers.momken-auth-http.entrypoints=http
+      - traefik.http.routers.momken-auth-http.middlewares=momken-auth-https-redirect
+      - traefik.http.middlewares.momken-auth-https-redirect.redirectscheme.scheme=https
+      - traefik.http.routers.momken-auth-https.rule=Host(`auth.momken.com`)
+      - traefik.http.routers.momken-auth-https.entrypoints=https
+      - traefik.http.routers.momken-auth-https.tls=true
+      - traefik.http.routers.momken-auth-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.momken-auth-https.service=momken-auth
+      - traefik.http.services.momken-auth.loadbalancer.server.port=3000
+
+volumes:
+  momken-auth-postgres:
+    name: momken-auth-postgres
+
+networks:
+  backend:
+    name: momken-auth-backend
+    internal: true
+  coolify:
+    external: true
+    name: coolify

@@ -15,15 +15,14 @@ The app startup runs Drizzle PostgreSQL migrations before launching the API and 
 
 ## Configure secrets
 
-Create the server-only `.env` file from `.env.deploy.example`. Generate secrets on the server:
+Create the server-only `.env` file with generated strong defaults:
 
 ```sh
 openssl rand -hex 32
 openssl rand -base64 32
 ```
 
-Use the hex value for `POSTGRES_PASSWORD` and the base64 value for `AUTH_ENCRYPTION_KEY`.
-Keep the encryption key backed up securely: existing encrypted MFA/OIDC secrets cannot be decrypted if it is lost or changed.
+Run `./deploy/init-env.sh` from the repository root. It creates `.env` with a random PostgreSQL password, a base64-encoded 32-byte encryption key, and a random initial administrator password. The administrator credentials are saved in `INITIAL_ADMIN_CREDENTIALS.txt` with file permissions restricted to the owner. Keep both files private. Back up `AUTH_ENCRYPTION_KEY` securely: encrypted MFA/OIDC secrets cannot be decrypted if it is lost or changed.
 
 Set SMTP values before testing email verification and password reset. Confirm the administrator bootstrap procedure before exposing the service to users.
 

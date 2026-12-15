@@ -7,7 +7,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-momken_auth}
       POSTGRES_USER: ${POSTGRES_USER:-momken_auth}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Supplied at runtime by Coolify (or .env for standalone Compose).
+      # Empty is intentional at build time; PostgreSQL will refuse to initialize without it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - momken-auth-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -37,9 +39,10 @@ services:
       PORT: "3000"
       MOMKEN_API_PORT: "3001"
       MOMKEN_API_URL: http://127.0.0.1:3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-momken_auth}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-momken_auth}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-momken_auth}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-momken_auth}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://auth.momken.com}
-      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
+      # Required by the API at runtime. Do not provide these as build arguments.
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:-}
       AUTH_SESSION_TTL_MS: ${AUTH_SESSION_TTL_MS:-43200000}
       AUTH_SESSION_IDLE_TIMEOUT_MS: ${AUTH_SESSION_IDLE_TIMEOUT_MS:-1800000}
       ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-admin@momken.com}

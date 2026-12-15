@@ -2,10 +2,10 @@ packages:
   - "apps/*"
   - "packages/*"
 
-# pnpm blocks dependency lifecycle scripts unless explicitly approved.
-# esbuild's install script selects the platform binary required by Vite and tooling.
-onlyBuiltDependencies:
-  - esbuild
+# pnpm 12 requires explicit build-script approvals.
+# esbuild selects and installs the platform-specific binary used by Vite and tooling.
+allowBuilds:
+  esbuild: true
 
 overrides:
   postcss: 8.5.23

@@ -1,7 +1,8 @@
-# Development deployment image. Build and runtime share the same pinned Node major.
+# Build dependencies must be installed even when Coolify supplies NODE_ENV at build time.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.23.0 --activate
+ENV NODE_ENV=development
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm run build

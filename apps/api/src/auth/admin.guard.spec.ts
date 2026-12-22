@@ -14,7 +14,9 @@ describe('assertSameOriginForCookieMutation', () => {
   it.each(['GET', 'HEAD', 'OPTIONS'])(
     'does not require Origin for %s requests',
     (method) => {
-      expect(() => assertSameOriginForCookieMutation(makeRequest(method))).not.toThrow();
+      expect(() =>
+        assertSameOriginForCookieMutation(makeRequest(method)),
+      ).not.toThrow();
     },
   );
 

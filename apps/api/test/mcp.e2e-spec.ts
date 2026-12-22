@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
@@ -28,6 +29,22 @@ describe('MCP Control Plane & Gateway API (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.use(cookieParser());
+    // Browser-originated cookie mutations carry Origin; emulate that in E2E
+    // requests while unit tests cover explicit missing-Origin rejection.
+    app.use((request: Request, _response: Response, next: NextFunction) => {
+      const method = request.method.toUpperCase();
+      if (
+        request.headers.cookie &&
+        method !== 'GET' &&
+        method !== 'HEAD' &&
+        method !== 'OPTIONS' &&
+        !request.headers.origin &&
+        request.headers.host
+      ) {
+        request.headers.origin = 'http://' + request.headers.host;
+      }
+      next();
+    });
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({

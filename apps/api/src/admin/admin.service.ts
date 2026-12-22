@@ -10,26 +10,42 @@ import { ARGON2_OPTIONS } from '../auth/auth.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { SigningKeyService } from '../oidc/signing-key.service.js';
 
-const VALID_SCOPES = new Set(['openid', 'profile', 'email', 'offline_access']);
+export type OAuthClientGrantType =
+  | 'authorization_code'
+  | 'refresh_token'
+  | 'client_credentials';
 
-function validateRedirectUris(uris: string[]): string[] {
+const VALID_GRANT_TYPES = new Set<OAuthClientGrantType>([
+  'authorization_code',
+  'refresh_token',
+  'client_credentials',
+]);
+const SCOPE_TOKEN_PATTERN = /^[a-zA-Z0-9._:/-]{1,64}$/;
+
+function validateRedirectUris(
+  uris: string[],
+  options: { requireNonEmpty: boolean; fieldLabel: string },
+): string[] {
   const normalized: string[] = [];
   for (const raw of uris) {
     const trimmed = raw.trim();
+    if (!trimmed) continue;
     if (trimmed.includes('*')) {
       throw new BadRequestException(
-        'Wildcard redirect URIs are forbidden',
+        `Wildcard ${options.fieldLabel} are forbidden`,
       );
     }
     let parsed: URL;
     try {
       parsed = new URL(trimmed);
     } catch {
-      throw new BadRequestException(`Invalid redirect URI: ${trimmed}`);
+      throw new BadRequestException(
+        `Invalid ${options.fieldLabel} entry: ${trimmed}`,
+      );
     }
     if (parsed.hash || parsed.username || parsed.password) {
       throw new BadRequestException(
-        'Redirect URIs must not contain fragments or credentials',
+        `${options.fieldLabel} must not contain fragments or credentials`,
       );
     }
     const isLocalHttp =
@@ -37,26 +53,97 @@ function validateRedirectUris(uris: string[]): string[] {
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
     if (parsed.protocol !== 'https:' && !isLocalHttp) {
       throw new BadRequestException(
-        'Redirect URIs must use HTTPS (or http://localhost / http://127.0.0.1 for local development)',
+        `${options.fieldLabel} must use HTTPS (or http://localhost / http://127.0.0.1 for local development)`,
       );
     }
     normalized.push(parsed.toString());
   }
-  return Array.from(new Set(normalized));
-}
-
-function validateScopes(scopes?: string[]): string[] {
-  const list = scopes ?? ['openid', 'profile', 'email'];
-  const unique = Array.from(new Set(list.map((s) => s.trim()).filter(Boolean)));
-  if (!unique.includes('openid')) {
-    throw new BadRequestException('Client allowedScopes must include openid');
-  }
-  for (const scope of unique) {
-    if (!VALID_SCOPES.has(scope)) {
-      throw new BadRequestException(`Unsupported scope: ${scope}`);
-    }
+  const unique = Array.from(new Set(normalized));
+  if (options.requireNonEmpty && unique.length === 0) {
+    throw new BadRequestException(
+      `At least one valid redirect URI is required when authorization_code grant is enabled`,
+    );
   }
   return unique;
+}
+
+function validateGrantTypes(
+  clientType: 'public' | 'confidential',
+  grantTypes?: readonly string[],
+): OAuthClientGrantType[] {
+  const list = grantTypes ?? ['authorization_code', 'refresh_token'];
+  const unique = Array.from(new Set(list.map((g) => g.trim()).filter(Boolean)));
+  if (unique.length === 0) {
+    throw new BadRequestException(
+      'Client must enable at least one OAuth grant type',
+    );
+  }
+  for (const grantType of unique) {
+    if (!VALID_GRANT_TYPES.has(grantType as OAuthClientGrantType)) {
+      throw new BadRequestException(`Unsupported grant type: ${grantType}`);
+    }
+  }
+  const validated = unique as OAuthClientGrantType[];
+  if (clientType === 'public' && validated.includes('client_credentials')) {
+    throw new BadRequestException(
+      'Public clients cannot enable client_credentials grant',
+    );
+  }
+  if (
+    validated.includes('refresh_token') &&
+    !validated.includes('authorization_code')
+  ) {
+    throw new BadRequestException(
+      'refresh_token grant requires authorization_code grant to be enabled',
+    );
+  }
+  return validated;
+}
+
+function validateScopes(
+  scopes: string[] | undefined,
+  grantTypes: readonly OAuthClientGrantType[],
+): string[] {
+  const usesAuthCode = grantTypes.includes('authorization_code');
+  const list =
+    scopes ??
+    (usesAuthCode ? ['openid', 'profile', 'email'] : []);
+  const unique = Array.from(new Set(list.map((s) => s.trim()).filter(Boolean)));
+  if (unique.length === 0) {
+    throw new BadRequestException(
+      'At least one allowed scope is required for this client',
+    );
+  }
+  if (usesAuthCode && !unique.includes('openid')) {
+    throw new BadRequestException(
+      'Client allowedScopes must include openid when authorization_code grant is enabled',
+    );
+  }
+  for (const scope of unique) {
+    if (!SCOPE_TOKEN_PATTERN.test(scope)) {
+      throw new BadRequestException(`Invalid scope format: ${scope}`);
+    }
+  }
+  if (!usesAuthCode && unique.every((s) => s === 'openid' || s === 'offline_access')) {
+    throw new BadRequestException(
+      'client_credentials-only clients must include at least one custom API scope',
+    );
+  }
+  return unique;
+}
+
+function parseJsonStringArray(
+  raw: string | null | undefined,
+  fallback: string[] = [],
+): string[] {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return fallback;
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return fallback;
+  }
 }
 
 @Injectable()
@@ -395,7 +482,10 @@ export class AdminService {
       name: string;
       clientType: string;
       redirectUris: string[];
+      postLogoutRedirectUris: string[];
       allowedScopes: string[];
+      grantTypes: OAuthClientGrantType[];
+      consentPolicy: 'always' | 'remember' | 'first_party';
       enabled: boolean;
       createdAt: Date;
     }>;
@@ -406,11 +496,14 @@ export class AdminService {
       name: string;
       client_type: string;
       redirect_uris_json: string;
+      post_logout_redirect_uris_json: string | null;
       allowed_scopes_json: string;
+      grant_types_json: string | null;
+      consent_policy: string | null;
       enabled: number | boolean;
       created_at: number;
     }>(
-      'SELECT id, client_id, name, client_type, redirect_uris_json, allowed_scopes_json, enabled, created_at FROM application_clients ORDER BY created_at DESC',
+      'SELECT id, client_id, name, client_type, redirect_uris_json, post_logout_redirect_uris_json, allowed_scopes_json, grant_types_json, consent_policy, enabled, created_at FROM application_clients ORDER BY created_at DESC',
     );
 
     return {
@@ -419,8 +512,25 @@ export class AdminService {
         clientId: row.client_id,
         name: row.name,
         clientType: row.client_type,
-        redirectUris: JSON.parse(row.redirect_uris_json) as string[],
-        allowedScopes: JSON.parse(row.allowed_scopes_json) as string[],
+        redirectUris: parseJsonStringArray(row.redirect_uris_json, []),
+        postLogoutRedirectUris: parseJsonStringArray(
+          row.post_logout_redirect_uris_json,
+          [],
+        ),
+        allowedScopes: parseJsonStringArray(row.allowed_scopes_json, [
+          'openid',
+          'profile',
+          'email',
+        ]),
+        grantTypes: parseJsonStringArray(row.grant_types_json, [
+          'authorization_code',
+          'refresh_token',
+        ]) as OAuthClientGrantType[],
+        consentPolicy:
+          row.consent_policy === 'remember' ||
+          row.consent_policy === 'first_party'
+            ? row.consent_policy
+            : 'always',
         enabled: Boolean(row.enabled),
         createdAt: new Date(row.created_at),
       })),
@@ -432,19 +542,37 @@ export class AdminService {
     input: {
       name: string;
       clientType: 'public' | 'confidential';
-      redirectUris: string[];
+      redirectUris?: string[];
+      postLogoutRedirectUris?: string[];
       allowedScopes?: string[];
+      grantTypes?: OAuthClientGrantType[];
+      consentPolicy?: 'always' | 'remember' | 'first_party';
     },
   ): Promise<{
     clientId: string;
     name: string;
     clientType: 'public' | 'confidential';
     redirectUris: string[];
+    postLogoutRedirectUris: string[];
     allowedScopes: string[];
+    grantTypes: OAuthClientGrantType[];
+    consentPolicy: 'always' | 'remember' | 'first_party';
     clientSecret?: string;
   }> {
-    const redirectUris = validateRedirectUris(input.redirectUris);
-    const allowedScopes = validateScopes(input.allowedScopes);
+    const grantTypes = validateGrantTypes(input.clientType, input.grantTypes);
+    const redirectUris = validateRedirectUris(input.redirectUris ?? [], {
+      requireNonEmpty: grantTypes.includes('authorization_code'),
+      fieldLabel: 'redirect URIs',
+    });
+    const postLogoutRedirectUris = validateRedirectUris(
+      input.postLogoutRedirectUris ?? [],
+      {
+        requireNonEmpty: false,
+        fieldLabel: 'post-logout redirect URIs',
+      },
+    );
+    const allowedScopes = validateScopes(input.allowedScopes, grantTypes);
+    const consentPolicy = input.consentPolicy ?? 'always';
     const clientId = `momken_${randomBytes(12).toString('hex')}`;
     const clientSecret =
       input.clientType === 'confidential'
@@ -457,8 +585,8 @@ export class AdminService {
 
     await this.database.transaction(async (query) => {
       await query(
-        `INSERT INTO application_clients (id, client_id, name, client_type, client_secret_hash, redirect_uris_json, allowed_scopes_json, enabled, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO application_clients (id, client_id, name, client_type, client_secret_hash, redirect_uris_json, post_logout_redirect_uris_json, allowed_scopes_json, grant_types_json, consent_policy, enabled, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           randomUUID(),
           clientId,
@@ -466,7 +594,10 @@ export class AdminService {
           input.clientType,
           clientSecretHash,
           JSON.stringify(redirectUris),
+          JSON.stringify(postLogoutRedirectUris),
           JSON.stringify(allowedScopes),
+          JSON.stringify(grantTypes),
+          consentPolicy,
           1,
           now,
         ],
@@ -478,7 +609,12 @@ export class AdminService {
           actorPrincipalId,
           'admin.client_created',
           'success',
-          JSON.stringify({ clientId, clientType: input.clientType }),
+          JSON.stringify({
+            clientId,
+            clientType: input.clientType,
+            grantTypes,
+            consentPolicy,
+          }),
           now,
         ],
       );
@@ -489,7 +625,10 @@ export class AdminService {
       name: input.name.trim(),
       clientType: input.clientType,
       redirectUris,
+      postLogoutRedirectUris,
       allowedScopes,
+      grantTypes,
+      consentPolicy,
       ...(clientSecret ? { clientSecret } : {}),
     };
   }
@@ -501,41 +640,83 @@ export class AdminService {
       name?: string;
       enabled?: boolean;
       redirectUris?: string[];
+      postLogoutRedirectUris?: string[];
       allowedScopes?: string[];
+      grantTypes?: OAuthClientGrantType[];
+      consentPolicy?: 'always' | 'remember' | 'first_party';
     },
   ): Promise<{ updated: true; clientId: string }> {
     const existing = await this.database.query<{
       id: string;
       name: string;
+      client_type: 'public' | 'confidential';
       enabled: number | boolean;
       redirect_uris_json: string;
+      post_logout_redirect_uris_json: string | null;
       allowed_scopes_json: string;
+      grant_types_json: string | null;
+      consent_policy: string | null;
     }>(
-      'SELECT id, name, enabled, redirect_uris_json, allowed_scopes_json FROM application_clients WHERE client_id = ? LIMIT 1',
+      'SELECT id, name, client_type, enabled, redirect_uris_json, post_logout_redirect_uris_json, allowed_scopes_json, grant_types_json, consent_policy FROM application_clients WHERE client_id = ? LIMIT 1',
       [clientId],
     );
     const record = existing.rows[0];
     if (!record) throw new NotFoundException('Application client not found');
 
+    const nextGrantTypes = validateGrantTypes(
+      record.client_type,
+      input.grantTypes ??
+        parseJsonStringArray(record.grant_types_json, [
+          'authorization_code',
+          'refresh_token',
+        ]),
+    );
     const nextName = input.name?.trim() ?? record.name;
     const nextEnabled =
       input.enabled !== undefined ? input.enabled : Boolean(record.enabled);
-    const nextRedirectUris = input.redirectUris
-      ? validateRedirectUris(input.redirectUris)
-      : (JSON.parse(record.redirect_uris_json) as string[]);
-    const nextScopes = input.allowedScopes
-      ? validateScopes(input.allowedScopes)
-      : (JSON.parse(record.allowed_scopes_json) as string[]);
+    const nextRedirectUris = validateRedirectUris(
+      input.redirectUris ?? parseJsonStringArray(record.redirect_uris_json, []),
+      {
+        requireNonEmpty: nextGrantTypes.includes('authorization_code'),
+        fieldLabel: 'redirect URIs',
+      },
+    );
+    const nextPostLogoutRedirectUris = validateRedirectUris(
+      input.postLogoutRedirectUris ??
+        parseJsonStringArray(record.post_logout_redirect_uris_json, []),
+      {
+        requireNonEmpty: false,
+        fieldLabel: 'post-logout redirect URIs',
+      },
+    );
+    const nextScopes = validateScopes(
+      input.allowedScopes ??
+        parseJsonStringArray(record.allowed_scopes_json, [
+          'openid',
+          'profile',
+          'email',
+        ]),
+      nextGrantTypes,
+    );
+    const existingPolicy =
+      record.consent_policy === 'remember' ||
+      record.consent_policy === 'first_party'
+        ? record.consent_policy
+        : 'always';
+    const nextConsentPolicy = input.consentPolicy ?? existingPolicy;
     const now = Date.now();
 
     await this.database.transaction(async (query) => {
       await query(
-        'UPDATE application_clients SET name = ?, enabled = ?, redirect_uris_json = ?, allowed_scopes_json = ? WHERE client_id = ?',
+        'UPDATE application_clients SET name = ?, enabled = ?, redirect_uris_json = ?, post_logout_redirect_uris_json = ?, allowed_scopes_json = ?, grant_types_json = ?, consent_policy = ? WHERE client_id = ?',
         [
           nextName,
           nextEnabled ? 1 : 0,
           JSON.stringify(nextRedirectUris),
+          JSON.stringify(nextPostLogoutRedirectUris),
           JSON.stringify(nextScopes),
+          JSON.stringify(nextGrantTypes),
+          nextConsentPolicy,
           clientId,
         ],
       );
@@ -546,7 +727,12 @@ export class AdminService {
           actorPrincipalId,
           'admin.client_updated',
           'success',
-          JSON.stringify({ clientId, enabled: nextEnabled }),
+          JSON.stringify({
+            clientId,
+            enabled: nextEnabled,
+            grantTypes: nextGrantTypes,
+            consentPolicy: nextConsentPolicy,
+          }),
           now,
         ],
       );
@@ -566,6 +752,15 @@ export class AdminService {
     createdAt: Date;
     mfaEnabled: boolean;
     recoveryCodesRemaining: number;
+    passkeysCount: number;
+    passkeys: Array<{
+      credentialId: string;
+      name: string;
+      deviceType: string;
+      backedUp: boolean;
+      createdAt: Date;
+      lastUsedAt: Date | null;
+    }>;
     activeSessionsCount: number;
     activeGrantsCount: number;
     recentEvents: Array<{
@@ -596,35 +791,61 @@ export class AdminService {
     if (!principal) throw new NotFoundException('Principal not found');
 
     const now = Date.now();
-    const [mfaRows, recoveryRows, sessionRows, grantRows, auditRows] =
-      await Promise.all([
-        this.database.query<{ id: string }>(
-          'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
-          [principalId],
-        ),
-        this.database.query<{ total: number }>(
-          'SELECT COUNT(*) AS total FROM mfa_recovery_codes WHERE principal_id = ? AND consumed_at IS NULL',
-          [principalId],
-        ),
-        this.database.query<{ total: number }>(
-          'SELECT COUNT(*) AS total FROM auth_sessions WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ?',
-          [principalId, now],
-        ),
-        this.database.query<{ total: number }>(
-          'SELECT COUNT(*) AS total FROM oauth_token_families WHERE principal_id = ? AND revoked_at IS NULL',
-          [principalId],
-        ),
-        this.database.query<{
-          id: string;
-          event_type: string;
-          outcome: string;
-          metadata_json: string | null;
-          occurred_at: number;
-        }>(
-          'SELECT id, event_type, outcome, metadata_json, occurred_at FROM audit_events WHERE actor_principal_id = ? ORDER BY occurred_at DESC LIMIT 10',
-          [principalId],
-        ),
-      ]);
+    const [
+      mfaRows,
+      recoveryRows,
+      passkeyRows,
+      sessionRows,
+      grantRows,
+      auditRows,
+    ] = await Promise.all([
+      this.database.query<{ id: string }>(
+        'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+        [principalId],
+      ),
+      this.database.query<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM mfa_recovery_codes WHERE principal_id = ? AND consumed_at IS NULL',
+        [principalId],
+      ),
+      this.database.query<{
+        credential_id: string;
+        name: string;
+        device_type: string;
+        backed_up: boolean | number;
+        created_at: number;
+        last_used_at: number | null;
+      }>(
+        'SELECT credential_id, name, device_type, backed_up, created_at, last_used_at FROM passkey_credentials WHERE principal_id = ? ORDER BY created_at DESC',
+        [principalId],
+      ),
+      this.database.query<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM auth_sessions WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ?',
+        [principalId, now],
+      ),
+      this.database.query<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM oauth_token_families WHERE principal_id = ? AND revoked_at IS NULL',
+        [principalId],
+      ),
+      this.database.query<{
+        id: string;
+        event_type: string;
+        outcome: string;
+        metadata_json: string | null;
+        occurred_at: number;
+      }>(
+        'SELECT id, event_type, outcome, metadata_json, occurred_at FROM audit_events WHERE actor_principal_id = ? ORDER BY occurred_at DESC LIMIT 10',
+        [principalId],
+      ),
+    ]);
+
+    const passkeys = passkeyRows.rows.map((row) => ({
+      credentialId: row.credential_id,
+      name: row.name,
+      deviceType: row.device_type,
+      backedUp: Boolean(row.backed_up),
+      createdAt: new Date(row.created_at),
+      lastUsedAt: row.last_used_at === null ? null : new Date(row.last_used_at),
+    }));
 
     return {
       id: principal.id,
@@ -638,6 +859,8 @@ export class AdminService {
       createdAt: new Date(principal.created_at),
       mfaEnabled: mfaRows.rows.length > 0,
       recoveryCodesRemaining: Number(recoveryRows.rows[0]?.total ?? 0),
+      passkeysCount: passkeys.length,
+      passkeys,
       activeSessionsCount: Number(sessionRows.rows[0]?.total ?? 0),
       activeGrantsCount: Number(grantRows.rows[0]?.total ?? 0),
       recentEvents: auditRows.rows.map((ev) => ({
@@ -809,53 +1032,92 @@ export class AdminService {
   async listOAuthGrants(limit = 50): Promise<{
     grants: Array<{
       id: string;
+      grantType: 'authorization_code' | 'client_credentials';
       clientId: string;
       clientName: string;
-      principalId: string;
+      principalId: string | null;
       principalEmail: string | null;
       principalDisplayName: string | null;
       scope: string;
+      expiresAt: Date | null;
       revokedAt: Date | null;
       createdAt: Date;
     }>;
   }> {
     const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 100);
-    const rows = await this.database.query<{
-      id: string;
-      client_id: string;
-      client_name: string;
-      principal_id: string;
-      principal_email: string | null;
-      principal_display_name: string | null;
-      scope: string;
-      revoked_at: number | null;
-      created_at: number;
-    }>(
-      `SELECT f.id, f.client_id, c.name AS client_name, f.principal_id,
-              e.email AS principal_email, p.display_name AS principal_display_name,
-              f.scope, f.revoked_at, f.created_at
-       FROM oauth_token_families f
-       INNER JOIN application_clients c ON c.client_id = f.client_id
-       INNER JOIN principals p ON p.id = f.principal_id
-       LEFT JOIN email_addresses e ON e.principal_id = p.id
-       ORDER BY f.created_at DESC
-       LIMIT ?`,
-      [safeLimit],
-    );
+    const [familyRows, m2mRows] = await Promise.all([
+      this.database.query<{
+        id: string;
+        client_id: string;
+        client_name: string;
+        principal_id: string;
+        principal_email: string | null;
+        principal_display_name: string | null;
+        scope: string;
+        revoked_at: number | null;
+        created_at: number;
+      }>(
+        `SELECT f.id, f.client_id, c.name AS client_name, f.principal_id,
+                e.email AS principal_email, p.display_name AS principal_display_name,
+                f.scope, f.revoked_at, f.created_at
+         FROM oauth_token_families f
+         INNER JOIN application_clients c ON c.client_id = f.client_id
+         INNER JOIN principals p ON p.id = f.principal_id
+         LEFT JOIN email_addresses e ON e.principal_id = p.id
+         ORDER BY f.created_at DESC
+         LIMIT ?`,
+        [safeLimit],
+      ),
+      this.database.query<{
+        id: string;
+        client_id: string;
+        client_name: string;
+        scope: string;
+        expires_at: number;
+        revoked_at: number | null;
+        created_at: number;
+      }>(
+        `SELECT m.id, m.client_id, c.name AS client_name, m.scope, m.expires_at, m.revoked_at, m.created_at
+         FROM oauth_m2m_tokens m
+         INNER JOIN application_clients c ON c.client_id = m.client_id
+         ORDER BY m.created_at DESC
+         LIMIT ?`,
+        [safeLimit],
+      ),
+    ]);
 
-    return {
-      grants: rows.rows.map((row) => ({
+    const combined = [
+      ...familyRows.rows.map((row) => ({
         id: row.id,
+        grantType: 'authorization_code' as const,
         clientId: row.client_id,
         clientName: row.client_name,
         principalId: row.principal_id,
         principalEmail: row.principal_email,
         principalDisplayName: row.principal_display_name,
         scope: row.scope,
+        expiresAt: null,
         revokedAt: row.revoked_at !== null ? new Date(row.revoked_at) : null,
         createdAt: new Date(row.created_at),
       })),
-    };
+      ...m2mRows.rows.map((row) => ({
+        id: row.id,
+        grantType: 'client_credentials' as const,
+        clientId: row.client_id,
+        clientName: row.client_name,
+        principalId: null,
+        principalEmail: null,
+        principalDisplayName: null,
+        scope: row.scope,
+        expiresAt: new Date(row.expires_at),
+        revokedAt: row.revoked_at !== null ? new Date(row.revoked_at) : null,
+        createdAt: new Date(row.created_at),
+      })),
+    ]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, safeLimit);
+
+    return { grants: combined };
   }
 
   async revokeOAuthGrant(
@@ -864,15 +1126,47 @@ export class AdminService {
   ): Promise<{ revoked: true; id: string }> {
     const now = Date.now();
     const updated = await this.database.transaction(async (query) => {
-      const result = await query(
-        'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+      const familyRows = await query<{
+        principal_id: string;
+        client_id: string;
+      }>(
+        'SELECT principal_id, client_id FROM oauth_token_families WHERE id = ? AND revoked_at IS NULL LIMIT 1',
+        [familyId],
+      );
+      const family = familyRows.rows[0];
+      if (family) {
+        const result = await query(
+          'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+          [now, familyId],
+        );
+        if (result.rowCount !== 1) return false;
+        await query(
+          'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
+          [now, familyId],
+        );
+        await query(
+          'UPDATE oauth_consents SET revoked_at = ?, updated_at = ? WHERE principal_id = ? AND client_id = ? AND revoked_at IS NULL',
+          [now, now, family.principal_id, family.client_id],
+        );
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            actorPrincipalId,
+            'admin.oauth_grant_revoked',
+            'success',
+            JSON.stringify({ familyId, grantType: 'authorization_code' }),
+            now,
+          ],
+        );
+        return true;
+      }
+
+      const m2mResult = await query(
+        'UPDATE oauth_m2m_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
         [now, familyId],
       );
-      if (result.rowCount !== 1) return false;
-      await query(
-        'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
-        [now, familyId],
-      );
+      if (m2mResult.rowCount !== 1) return false;
       await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
         [
@@ -880,7 +1174,7 @@ export class AdminService {
           actorPrincipalId,
           'admin.oauth_grant_revoked',
           'success',
-          JSON.stringify({ familyId }),
+          JSON.stringify({ familyId, grantType: 'client_credentials' }),
           now,
         ],
       );
@@ -888,5 +1182,129 @@ export class AdminService {
     });
     if (!updated) throw new NotFoundException('Active OAuth grant not found');
     return { revoked: true, id: familyId };
+  }
+
+  async revokePrincipalPasskey(
+    actorPrincipalId: string,
+    targetPrincipalId: string,
+    credentialId: string,
+  ): Promise<{ removed: true; credentialId: string }> {
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      const principalRows = await query<{ id: string }>(
+        'SELECT id FROM principals WHERE id = ? LIMIT 1',
+        [targetPrincipalId],
+      );
+      if (principalRows.rows.length === 0) {
+        throw new NotFoundException('Principal not found');
+      }
+      const deleted = await query(
+        'DELETE FROM passkey_credentials WHERE principal_id = ? AND credential_id = ?',
+        [targetPrincipalId, credentialId],
+      );
+      if (deleted.rowCount !== 1) {
+        throw new NotFoundException('Passkey not found');
+      }
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          actorPrincipalId,
+          'admin.principal_passkey_revoked',
+          'success',
+          JSON.stringify({ targetPrincipalId, credentialId }),
+          now,
+        ],
+      );
+    });
+
+    return { removed: true, credentialId };
+  }
+
+  async getSecurityPolicy(): Promise<{
+    requireAdminStrongAuth: boolean;
+    updatedAt: Date | null;
+    updatedByPrincipalId: string | null;
+  }> {
+    const rows = await this.database.query<{
+      require_admin_strong_auth: boolean | number;
+      updated_at: number;
+      updated_by_principal_id: string | null;
+    }>(
+      "SELECT require_admin_strong_auth, updated_at, updated_by_principal_id FROM security_policies WHERE id = 'default' LIMIT 1",
+    );
+    const row = rows.rows[0];
+    if (!row) {
+      return {
+        requireAdminStrongAuth: false,
+        updatedAt: null,
+        updatedByPrincipalId: null,
+      };
+    }
+    return {
+      requireAdminStrongAuth: Boolean(row.require_admin_strong_auth),
+      updatedAt: new Date(row.updated_at),
+      updatedByPrincipalId: row.updated_by_principal_id,
+    };
+  }
+
+  async updateSecurityPolicy(
+    actorPrincipalId: string,
+    input: { requireAdminStrongAuth: boolean },
+  ): Promise<{
+    requireAdminStrongAuth: boolean;
+    updatedAt: Date;
+    updatedByPrincipalId: string;
+  }> {
+    const now = Date.now();
+    await this.database.transaction(async (query) => {
+      if (input.requireAdminStrongAuth) {
+        const [totpRows, passkeyRows] = await Promise.all([
+          query<{ id: string }>(
+            'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+            [actorPrincipalId],
+          ),
+          query<{ id: string }>(
+            'SELECT id FROM passkey_credentials WHERE principal_id = ? LIMIT 1',
+            [actorPrincipalId],
+          ),
+        ]);
+        if (totpRows.rows.length === 0 && passkeyRows.rows.length === 0) {
+          throw new ConflictException(
+            'Enroll TOTP or register a passkey on your account before enforcing administrator strong authentication',
+          );
+        }
+      }
+
+      await query(
+        `INSERT INTO security_policies (id, require_admin_strong_auth, updated_by_principal_id, updated_at)
+         VALUES ('default', ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET
+           require_admin_strong_auth = EXCLUDED.require_admin_strong_auth,
+           updated_by_principal_id = EXCLUDED.updated_by_principal_id,
+           updated_at = EXCLUDED.updated_at`,
+        [input.requireAdminStrongAuth, actorPrincipalId, now],
+      );
+
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          actorPrincipalId,
+          'admin.security_policy_updated',
+          'success',
+          JSON.stringify({
+            requireAdminStrongAuth: input.requireAdminStrongAuth,
+          }),
+          now,
+        ],
+      );
+    });
+
+    return {
+      requireAdminStrongAuth: input.requireAdminStrongAuth,
+      updatedAt: new Date(now),
+      updatedByPrincipalId: actorPrincipalId,
+    };
   }
 }

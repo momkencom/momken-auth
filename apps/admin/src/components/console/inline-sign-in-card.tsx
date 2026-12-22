@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useI18n } from '@/components/console/i18n-provider';
+import { SsoButtons } from '@/components/console/sso-buttons';
 import { api, ApiError } from '@/lib/api';
 import {
   getPasskeyAssertion,
@@ -136,9 +137,13 @@ export function InlineSignInForm({
             setMfaInput('');
           }}
         >
-          <TabsList className="w-full">
-            <TabsTrigger value="code">{t.auth.authenticatorTab}</TabsTrigger>
-            <TabsTrigger value="recovery">{t.auth.recoveryCodeTab}</TabsTrigger>
+          <TabsList className="w-full rounded-full p-1">
+            <TabsTrigger value="code" className="rounded-full">
+              {t.auth.authenticatorTab}
+            </TabsTrigger>
+            <TabsTrigger value="recovery" className="rounded-full">
+              {t.auth.recoveryCodeTab}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="code" className="pt-3">
             <div className="space-y-1.5">
@@ -153,7 +158,7 @@ export function InlineSignInForm({
                 value={mfaInput}
                 onChange={(event) => setMfaInput(event.target.value)}
                 placeholder={t.auth.totpCodePlaceholder}
-                className="font-mono tracking-widest"
+                className="h-11 rounded-full px-4 font-mono tracking-widest"
               />
             </div>
           </TabsContent>
@@ -171,7 +176,7 @@ export function InlineSignInForm({
                 value={mfaInput}
                 onChange={(event) => setMfaInput(event.target.value)}
                 placeholder={t.auth.recoveryCodePlaceholder}
-                className="font-mono uppercase"
+                className="h-11 rounded-full px-4 font-mono uppercase"
               />
             </div>
           </TabsContent>
@@ -202,20 +207,25 @@ export function InlineSignInForm({
   return (
     <form onSubmit={handlePasswordLogin} className="space-y-4">
       <div className="space-y-1.5">
-        <Label htmlFor="inline-login-email">{t.auth.emailLabel}</Label>
+        <Label htmlFor="inline-login-email" className="px-1 text-xs text-muted-foreground">
+          {t.auth.emailLabel}
+        </Label>
         <Input
           id="inline-login-email"
           type="email"
           dir="ltr"
           required
           autoComplete="username"
+          className="h-11 rounded-full px-4"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
       </div>
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="inline-login-password">{t.auth.passwordLabel}</Label>
+        <div className="flex items-center justify-between px-1">
+          <Label htmlFor="inline-login-password" className="text-xs text-muted-foreground">
+            {t.auth.passwordLabel}
+          </Label>
           <Link
             href="/reset-password"
             className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
@@ -229,19 +239,20 @@ export function InlineSignInForm({
           dir="ltr"
           required
           autoComplete="current-password"
+          className="h-11 rounded-full px-4"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
       </div>
       <Button
         type="submit"
-        className="min-h-[44px] w-full"
+        className="h-11 w-full"
         disabled={busy || passkeyBusy}
       >
         <Lock className="size-3.5" />
         <span>{busy ? t.auth.signingIn : t.auth.signIn}</span>
       </Button>
-      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <div className="flex items-center gap-3 py-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
         <span className="h-px flex-1 bg-border" />
         <span>{t.auth.orDivider}</span>
         <span className="h-px flex-1 bg-border" />
@@ -249,17 +260,21 @@ export function InlineSignInForm({
       <Button
         type="button"
         variant="outline"
-        className="min-h-[44px] w-full"
+        className="h-11 w-full"
         disabled={busy || passkeyBusy || !passkeySupported}
         onClick={() => void handlePasskeyLogin()}
       >
-        <Fingerprint className="size-3.5" />
+        <Fingerprint className="size-4" />
         <span>
           {passkeyBusy
             ? t.auth.passkeyAuthenticating
             : t.auth.signInWithPasskey}
         </span>
       </Button>
+      <SsoButtons
+        disabled={busy || passkeyBusy}
+        onAuthenticated={onAuthenticated}
+      />
       {showRegisterLink && (
         <div className="flex items-center justify-center gap-3 pt-1 text-xs text-muted-foreground">
           <Link href="/register" className="hover:text-foreground hover:underline">

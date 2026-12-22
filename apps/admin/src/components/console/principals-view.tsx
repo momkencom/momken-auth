@@ -3,12 +3,14 @@
 import * as React from 'react';
 import {
   Eye,
+  Fingerprint,
   KeyRound,
   LogOut,
   MailCheck,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserCog,
   UserPlus,
@@ -56,9 +58,10 @@ import {
   api,
   ApiError,
   type AdminPrincipal,
+  type PasskeyCredential,
   type PrincipalDetail,
 } from '@/lib/api';
-import { formatTimestamp, truncateId } from '@/lib/format';
+import { formatRelativeTime, formatTimestamp, truncateId } from '@/lib/format';
 
 interface PrincipalsViewProps {
   loading: boolean;
@@ -109,6 +112,8 @@ export function PrincipalsView({
   const [inspectLoading, setInspectLoading] = React.useState(false);
   const [inspectActionBusy, setInspectActionBusy] = React.useState(false);
   const [confirmResetMfa, setConfirmResetMfa] = React.useState(false);
+  const [revokePasskeyTarget, setRevokePasskeyTarget] =
+    React.useState<PasskeyCredential | null>(null);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -299,6 +304,28 @@ export function PrincipalsView({
     }
   }
 
+  async function handleConfirmRevokePrincipalPasskey() {
+    if (!inspectPrincipal || !revokePasskeyTarget) return;
+    setInspectActionBusy(true);
+    try {
+      await api.revokePrincipalPasskey(
+        inspectPrincipal.id,
+        revokePasskeyTarget.credentialId,
+      );
+      toast.success(t.principals.revokedPasskeyToast);
+      setRevokePasskeyTarget(null);
+      await refreshInspector(inspectPrincipal.id);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.principals.actionFailedToast,
+      );
+    } finally {
+      setInspectActionBusy(false);
+    }
+  }
+
   const filterLabels: Record<string, string> = {
     all: t.principals.filterLabels.all,
     active: t.principals.filterLabels.active,
@@ -319,12 +346,12 @@ export function PrincipalsView({
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-60">
-              <Search className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-1/2 start-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t.principals.searchPlaceholder}
-                className="ps-8"
+                className="rounded-full bg-surface-subtle ps-9"
               />
             </div>
             <Select
@@ -362,13 +389,13 @@ export function PrincipalsView({
 
         <CardContent className="px-5 pt-0">
           {loading && principals.length === 0 ? (
-            <div className="space-y-2 border-t border-border pt-4">
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : filtered.length === 0 ? (
-            <div className="border-t border-border py-10 text-center">
+            <div className="border-t border-border/70 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
                 {t.principals.emptyTitle}
               </p>
@@ -377,9 +404,9 @@ export function PrincipalsView({
               </p>
             </div>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile cards */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {filtered.map((principal) => {
                   const isSelf = principal.id === currentPrincipalId;
                   const isActive = principal.status === 'active';
@@ -404,7 +431,7 @@ export function PrincipalsView({
                           <span
                             className={
                               isActive
-                                ? 'size-1.5 rounded-full bg-emerald-500'
+                                ? 'size-1.5 rounded-full bg-brand-accent'
                                 : 'size-1.5 rounded-full bg-destructive'
                             }
                           />
@@ -575,7 +602,7 @@ export function PrincipalsView({
                               <span
                                 className={
                                   isActive
-                                    ? 'size-1.5 rounded-full bg-emerald-500'
+                                    ? 'size-1.5 rounded-full bg-brand-accent'
                                     : 'size-1.5 rounded-full bg-destructive'
                                 }
                               />
@@ -751,7 +778,7 @@ export function PrincipalsView({
                 </Select>
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border bg-surface-subtle/60 px-3.5 py-2.5 text-xs">
                 <span>{t.principals.createDialog.verifiedLabel}</span>
                 <Switch
                   size="sm"
@@ -919,7 +946,7 @@ export function PrincipalsView({
             </div>
           ) : (
             <div className="space-y-4 text-xs">
-              <div className="divide-y divide-border rounded-md border border-border px-3">
+              <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
                 <div className="flex items-center justify-between gap-3 py-2">
                   <span className="text-muted-foreground">
                     {t.auth.emailLabel}
@@ -964,6 +991,14 @@ export function PrincipalsView({
                     {inspectDetail.mfaEnabled
                       ? `${t.common.enabled} (${inspectDetail.recoveryCodesRemaining}/10)`
                       : t.common.disabled}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                  <span className="text-muted-foreground">
+                    {t.principals.passkeysCountLabel}
+                  </span>
+                  <span className="font-mono font-medium text-foreground tabular-nums">
+                    {inspectDetail.passkeysCount}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 py-2">
@@ -1029,6 +1064,54 @@ export function PrincipalsView({
                   )}
               </div>
 
+              {/* Registered Passkeys */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Fingerprint className="size-3.5 text-muted-foreground" />
+                  <span>{t.principals.passkeysSectionLabel}</span>
+                </div>
+                {inspectDetail.passkeys.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {t.principals.noPasskeysForPrincipal}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                    {inspectDetail.passkeys.map((passkey) => (
+                      <div
+                        key={passkey.credentialId}
+                        className="flex items-center justify-between gap-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-foreground">
+                            {passkey.name}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground tabular-nums">
+                            <span dir="ltr" className="font-mono">
+                              {truncateId(passkey.credentialId)}
+                            </span>
+                            {' · '}
+                            {passkey.lastUsedAt
+                              ? formatRelativeTime(passkey.lastUsedAt, locale)
+                              : t.security.passkeys.neverUsed}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={inspectActionBusy}
+                          className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive"
+                          onClick={() => setRevokePasskeyTarget(passkey)}
+                        >
+                          <Trash2 className="size-3.5" />
+                          <span>{t.principals.revokePasskeyButton}</span>
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2">
                 <div className="font-medium text-foreground">
                   {t.principals.recentActivityLabel}
@@ -1038,7 +1121,7 @@ export function PrincipalsView({
                     {t.principals.noRecentActivity}
                   </p>
                 ) : (
-                  <div className="max-h-48 divide-y divide-border overflow-y-auto rounded-md border border-border px-3">
+                  <div className="max-h-48 divide-y divide-border/70 overflow-y-auto rounded-xl border border-border bg-surface-subtle/50 px-3.5">
                     {inspectDetail.recentEvents.map((evt) => (
                       <div
                         key={evt.id}
@@ -1080,6 +1163,48 @@ export function PrincipalsView({
               }}
             >
               {t.common.close}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin Revoke Passkey Confirmation Dialog */}
+      <Dialog
+        open={revokePasskeyTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !inspectActionBusy) setRevokePasskeyTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldAlert className="size-4 text-destructive" />
+              <span>{t.principals.revokePasskeyConfirmTitle}</span>
+            </DialogTitle>
+            <DialogDescription>
+              {t.principals.revokePasskeyConfirmDesc(
+                revokePasskeyTarget?.name ?? '',
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={inspectActionBusy}
+              onClick={() => setRevokePasskeyTarget(null)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={inspectActionBusy}
+              onClick={() => void handleConfirmRevokePrincipalPasskey()}
+            >
+              {inspectActionBusy
+                ? t.principals.statusDialog.applying
+                : t.principals.revokePasskeyConfirmButton}
             </Button>
           </DialogFooter>
         </DialogContent>

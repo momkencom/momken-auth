@@ -45,6 +45,11 @@ export class CreatePrincipalDto {
   verified?: boolean;
 }
 
+export type OAuthGrantTypeDto =
+  | 'authorization_code'
+  | 'refresh_token'
+  | 'client_credentials';
+
 export class CreateClientDto {
   @IsString()
   @MinLength(2)
@@ -54,20 +59,40 @@ export class CreateClientDto {
   @IsIn(['public', 'confidential'])
   clientType!: 'public' | 'confidential';
 
+  @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(20)
   @IsString({ each: true })
   @MaxLength(512, { each: true })
-  redirectUris!: string[];
+  redirectUris?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(512, { each: true })
+  postLogoutRedirectUris?: string[];
 
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(10)
+  @ArrayMaxSize(25)
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   allowedScopes?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  @IsIn(['authorization_code', 'refresh_token', 'client_credentials'], {
+    each: true,
+  })
+  grantTypes?: OAuthGrantTypeDto[];
+
+  @IsOptional()
+  @IsIn(['always', 'remember', 'first_party'])
+  consentPolicy?: 'always' | 'remember' | 'first_party';
 }
 
 export class UpdateClientDto {
@@ -83,7 +108,6 @@ export class UpdateClientDto {
 
   @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(20)
   @IsString({ each: true })
   @MaxLength(512, { each: true })
@@ -91,9 +115,35 @@ export class UpdateClientDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(512, { each: true })
+  postLogoutRedirectUris?: string[];
+
+  @IsOptional()
+  @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(10)
+  @ArrayMaxSize(25)
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   allowedScopes?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  @IsIn(['authorization_code', 'refresh_token', 'client_credentials'], {
+    each: true,
+  })
+  grantTypes?: OAuthGrantTypeDto[];
+
+  @IsOptional()
+  @IsIn(['always', 'remember', 'first_party'])
+  consentPolicy?: 'always' | 'remember' | 'first_party';
 }
+
+export class UpdateSecurityPolicyDto {
+  @IsBoolean()
+  requireAdminStrongAuth!: boolean;
+}
+

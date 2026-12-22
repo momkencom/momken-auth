@@ -44,3 +44,11 @@ export class PasskeyRevokeDto {
   @MaxLength(128)
   currentPassword!: string;
 }
+
+export class PasskeyRenameDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  name!: string;
+}
+

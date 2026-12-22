@@ -41,7 +41,11 @@ export function CopyButton({
       title={`${t.common.copy} ${label}`}
       className="shrink-0 text-muted-foreground hover:text-foreground"
     >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      {copied ? (
+        <Check className="size-3.5 text-brand-accent" />
+      ) : (
+        <Copy className="size-3.5" />
+      )}
       {size === 'xs' || size === 'sm' ? (
         <span className="whitespace-nowrap">
           {copied ? t.common.copied : t.common.copy}

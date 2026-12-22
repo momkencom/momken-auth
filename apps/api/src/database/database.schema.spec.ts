@@ -18,17 +18,23 @@ describe('assertPostgresSchema', () => {
 });
 
 describe('assertPostgresSchemaColumns', () => {
-  it('accepts the required session activity column', () => {
+  it('accepts the required session activity, consent policy, grant types, and logout URI columns', () => {
     expect(() =>
       assertPostgresSchemaColumns([
         { table_name: 'auth_sessions', column_name: 'last_activity_at' },
+        { table_name: 'application_clients', column_name: 'consent_policy' },
+        { table_name: 'application_clients', column_name: 'grant_types_json' },
+        {
+          table_name: 'application_clients',
+          column_name: 'post_logout_redirect_uris_json',
+        },
       ]),
     ).not.toThrow();
   });
 
-  it('rejects an old schema that cannot enforce idle session expiration', () => {
+  it('rejects an old schema missing required columns', () => {
     expect(() => assertPostgresSchemaColumns([])).toThrow(
-      'Missing columns: auth_sessions.last_activity_at',
+      'Missing columns: auth_sessions.last_activity_at, application_clients.consent_policy, application_clients.grant_types_json, application_clients.post_logout_redirect_uris_json',
     );
   });
 });

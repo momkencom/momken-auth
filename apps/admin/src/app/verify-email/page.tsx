@@ -7,13 +7,6 @@ import { CheckCircle2, MailCheck, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -84,105 +77,99 @@ function VerifyEmailContent() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: 'easeOut' }}
-      className="w-full max-w-md space-y-4"
+      className="w-full max-w-[380px] space-y-7"
     >
-      <Card className="gap-4 py-6 shadow-none">
-        {verified ? (
-          <>
-            <CardHeader className="px-6 pb-0">
-              <div className="flex items-center gap-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="size-4" />
-                <span>{t.pages.verifyEmail.successTitle}</span>
+      {verified ? (
+        <>
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-brand-accent/12 text-brand-accent">
+              <CheckCircle2 className="size-5" />
+            </div>
+            <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+              {t.pages.verifyEmail.successTitle}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {t.pages.verifyEmail.successDesc}
+            </p>
+          </div>
+          <Link
+            href="/account"
+            className="inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+          >
+            {t.pages.verifyEmail.goToAccount}
+          </Link>
+        </>
+      ) : (
+        <>
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+              <MailCheck className="size-5" />
+            </div>
+            <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+              {t.pages.verifyEmail.title}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {t.pages.verifyEmail.description}
+            </p>
+          </div>
+          <div className="space-y-6">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-token" className="px-1 text-xs text-muted-foreground">
+                  {t.pages.verifyEmail.tokenLabel}
+                </Label>
+                <Input
+                  id="verify-token"
+                  dir="ltr"
+                  required
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  className="h-11 rounded-full px-4 font-mono text-xs"
+                />
               </div>
-              <CardTitle className="mt-1 font-heading text-xl font-semibold">
-                {t.pages.verifyEmail.successTitle}
-              </CardTitle>
-              <CardDescription className="text-xs">
-                {t.pages.verifyEmail.successDesc}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-6 pt-0">
-              <Link
-                href="/account"
-                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              <Button
+                type="submit"
+                className="h-11 w-full"
+                disabled={busy}
               >
-                {t.pages.verifyEmail.goToAccount}
-              </Link>
-            </CardContent>
-          </>
-        ) : (
-          <>
-            <CardHeader className="px-6 pb-0">
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <MailCheck className="size-3.5" />
-                <span>{t.brand.shortName}</span>
+                {busy
+                  ? t.pages.verifyEmail.verifying
+                  : t.pages.verifyEmail.submit}
+              </Button>
+            </form>
+
+            <form
+              onSubmit={handleResend}
+              className="space-y-3 border-t border-border pt-5"
+            >
+              <div className="text-xs font-medium text-foreground">
+                {t.pages.verifyEmail.resendTitle}
               </div>
-              <CardTitle className="mt-1 font-heading text-xl font-semibold">
-                {t.pages.verifyEmail.title}
-              </CardTitle>
-              <CardDescription className="text-xs">
-                {t.pages.verifyEmail.description}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6 px-6 pt-0">
-              <form onSubmit={handleSubmit} className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="verify-token">
-                    {t.pages.verifyEmail.tokenLabel}
-                  </Label>
-                  <Input
-                    id="verify-token"
-                    dir="ltr"
-                    required
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                    className="font-mono text-xs"
-                  />
-                </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  type="email"
+                  dir="ltr"
+                  required
+                  value={resendEmail}
+                  onChange={(event) => setResendEmail(event.target.value)}
+                  placeholder="user@example.com"
+                  className="h-10 flex-1 rounded-full px-4"
+                />
                 <Button
                   type="submit"
-                  className="min-h-[44px] w-full"
-                  disabled={busy}
+                  variant="outline"
+                  className="h-10 shrink-0"
+                  disabled={resending}
                 >
-                  {busy
-                    ? t.pages.verifyEmail.verifying
-                    : t.pages.verifyEmail.submit}
+                  {resending
+                    ? t.auth.sending
+                    : t.pages.verifyEmail.resendButton}
                 </Button>
-              </form>
-
-              <form
-                onSubmit={handleResend}
-                className="space-y-3 border-t border-border pt-4"
-              >
-                <div className="text-xs font-medium text-foreground">
-                  {t.pages.verifyEmail.resendTitle}
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    type="email"
-                    dir="ltr"
-                    required
-                    value={resendEmail}
-                    onChange={(event) => setResendEmail(event.target.value)}
-                    placeholder="user@example.com"
-                    className="flex-1"
-                  />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    className="min-h-[40px] shrink-0"
-                    disabled={resending}
-                  >
-                    {resending
-                      ? t.auth.sending
-                      : t.pages.verifyEmail.resendButton}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </>
-        )}
-      </Card>
+              </div>
+            </form>
+          </div>
+        </>
+      )}
 
       <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
         <Link href="/account" className="hover:text-foreground hover:underline">
@@ -202,9 +189,9 @@ export default function VerifyEmailPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex h-14 items-center justify-between border-b border-border px-4 sm:px-6">
+      <header className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <ShieldCheck className="size-4" />
           </div>
           <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">
@@ -220,12 +207,11 @@ export default function VerifyEmailPage() {
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <React.Suspense
           fallback={
-            <Card className="w-full max-w-md py-6 shadow-none">
-              <CardContent className="space-y-3 px-6">
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-10 w-full" />
-              </CardContent>
-            </Card>
+            <div className="w-full max-w-[380px] space-y-4">
+              <Skeleton className="mx-auto size-10 rounded-full" />
+              <Skeleton className="mx-auto h-7 w-48" />
+              <Skeleton className="h-11 w-full rounded-full" />
+            </div>
           }
         >
           <VerifyEmailContent />

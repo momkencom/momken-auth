@@ -110,8 +110,8 @@ export function SigningKeysView({
   return (
     <div className="space-y-6">
       {jwksError && (
-        <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-surface-subtle px-4 py-3 text-sm">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="space-y-1">
             <p className="font-medium text-foreground">
               {encryptionKeyMissing
@@ -150,12 +150,12 @@ export function SigningKeysView({
 
         <CardContent className="px-5 pt-0">
           {loading && signingKeys.length === 0 ? (
-            <div className="space-y-2 border-t border-border pt-4">
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : signingKeys.length === 0 ? (
-            <div className="border-t border-border py-10 text-center">
+            <div className="border-t border-border/70 py-10 text-center">
               <KeyRound className="mx-auto size-6 text-muted-foreground" />
               <p className="mt-2 text-sm font-medium text-foreground">
                 {t.signingKeys.emptyTitle}
@@ -165,9 +165,9 @@ export function SigningKeysView({
               </p>
             </div>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile cards */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {signingKeys.map((key) => {
                   const isActive = key.status === 'active';
                   const isRetiring = key.status === 'retiring';
@@ -196,9 +196,9 @@ export function SigningKeysView({
                           <span
                             className={
                               isActive
-                                ? 'size-1.5 rounded-full bg-emerald-500'
+                                ? 'size-1.5 rounded-full bg-brand-accent'
                                 : isRetiring
-                                  ? 'size-1.5 rounded-full bg-amber-500'
+                                  ? 'size-1.5 rounded-full bg-muted-foreground/60'
                                   : 'size-1.5 rounded-full bg-destructive'
                             }
                           />
@@ -274,9 +274,9 @@ export function SigningKeysView({
                               <span
                                 className={
                                   isActive
-                                    ? 'size-1.5 rounded-full bg-emerald-500'
+                                    ? 'size-1.5 rounded-full bg-brand-accent'
                                     : isRetiring
-                                      ? 'size-1.5 rounded-full bg-amber-500'
+                                      ? 'size-1.5 rounded-full bg-muted-foreground/60'
                                       : 'size-1.5 rounded-full bg-destructive'
                                 }
                               />
@@ -335,10 +335,12 @@ export function SigningKeysView({
             value={activeDocTab}
             onValueChange={(value) => setActiveDocTab(String(value))}
           >
-            <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
-              <TabsList>
-                <TabsTrigger value="jwks">{t.signingKeys.jwksTab}</TabsTrigger>
-                <TabsTrigger value="discovery">
+            <div className="flex items-center justify-between gap-4 border-b border-border/70 pb-3">
+              <TabsList className="rounded-full bg-surface-subtle p-1">
+                <TabsTrigger value="jwks" className="rounded-full">
+                  {t.signingKeys.jwksTab}
+                </TabsTrigger>
+                <TabsTrigger value="discovery" className="rounded-full">
                   {t.signingKeys.discoveryTab}
                 </TabsTrigger>
               </TabsList>
@@ -361,7 +363,7 @@ export function SigningKeysView({
             <TabsContent value="jwks" className="pt-3">
               <pre
                 dir="ltr"
-                className="max-h-80 overflow-auto rounded-lg border border-border bg-muted/40 p-4 text-start font-mono text-xs text-foreground"
+                className="max-h-80 overflow-auto rounded-xl border border-border bg-surface-subtle p-4 text-start font-mono text-xs text-foreground"
               >
                 {jwks
                   ? JSON.stringify(jwks, null, 2)
@@ -372,7 +374,7 @@ export function SigningKeysView({
             <TabsContent value="discovery" className="pt-3">
               <pre
                 dir="ltr"
-                className="max-h-80 overflow-auto rounded-lg border border-border bg-muted/40 p-4 text-start font-mono text-xs text-foreground"
+                className="max-h-80 overflow-auto rounded-xl border border-border bg-surface-subtle p-4 text-start font-mono text-xs text-foreground"
               >
                 {discovery
                   ? JSON.stringify(discovery, null, 2)

@@ -18,8 +18,9 @@ export function ThemeToggle() {
   if (!mounted) {
     return (
       <Button
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
+        className="text-muted-foreground hover:text-foreground"
         aria-label={t.common.toggleThemeAria}
         disabled
       >
@@ -32,8 +33,9 @@ export function ThemeToggle() {
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="icon-sm"
+      className="text-muted-foreground hover:text-foreground"
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
       aria-label={
         isDark ? t.common.toggleThemeLight : t.common.toggleThemeDark

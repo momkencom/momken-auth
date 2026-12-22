@@ -71,6 +71,16 @@ export class AdminGuard implements CanActivate {
     if (session.role !== 'admin') {
       throw new ForbiddenException('Administrator privileges required');
     }
+    if (await this.auth.isAdminStrongAuthRequired()) {
+      const hasStrongAuth = await this.auth.hasStrongAuthFactor(
+        session.principalId,
+      );
+      if (!hasStrongAuth) {
+        throw new ForbiddenException(
+          'Administrator strong authentication (TOTP or passkey) is required by security policy',
+        );
+      }
+    }
     request.principal = session;
     return true;
   }

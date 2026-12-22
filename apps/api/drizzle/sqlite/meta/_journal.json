@@ -71,6 +71,13 @@
       "when": 1796679894601,
       "tag": "0009_mushy_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797916800000,
+      "tag": "0010_security_policies",
+      "breakpoints": true
     }
   ]
 }

@@ -71,6 +71,13 @@
       "when": 1796679918171,
       "tag": "0009_peaceful_sharon_ventura",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797916800000,
+      "tag": "0010_security_policies",
+      "breakpoints": true
     }
   ]
 }

@@ -25,6 +25,8 @@ export interface PrincipalProfile {
   role: string;
   email: string | null;
   displayName: string | null;
+  strongAuthRequired?: boolean;
+  hasStrongAuth?: boolean;
 }
 
 export type LoginResponse =
@@ -41,6 +43,7 @@ export type LoginResponse =
 export interface SessionItem {
   id: string;
   createdAt: string;
+  lastActivityAt: string;
   expiresAt: string;
   current: boolean;
 }
@@ -103,13 +106,23 @@ export interface SigningKey {
   retiredAt: string | null;
 }
 
+export type ConsentPolicy = 'always' | 'remember' | 'first_party';
+
+export type OAuthGrantType =
+  | 'authorization_code'
+  | 'refresh_token'
+  | 'client_credentials';
+
 export interface OAuthClient {
   id: string;
   clientId: string;
   name: string;
   clientType: 'public' | 'confidential' | string;
+  consentPolicy: ConsentPolicy;
   redirectUris: string[];
+  postLogoutRedirectUris: string[];
   allowedScopes: string[];
+  grantTypes: OAuthGrantType[];
   enabled: boolean;
   createdAt: string;
 }
@@ -118,8 +131,11 @@ export interface CreatedClientResult {
   clientId: string;
   name: string;
   clientType: 'public' | 'confidential';
+  consentPolicy: ConsentPolicy;
   redirectUris: string[];
+  postLogoutRedirectUris: string[];
   allowedScopes: string[];
+  grantTypes: OAuthGrantType[];
   clientSecret?: string;
 }
 
@@ -131,6 +147,7 @@ export interface OidcDiscoveryMetadata {
   jwks_uri: string;
   revocation_endpoint: string;
   introspection_endpoint?: string;
+  end_session_endpoint?: string;
   response_types_supported: string[];
   grant_types_supported: string[];
   subject_types_supported: string[];
@@ -182,12 +199,14 @@ export interface UserOAuthGrant {
 
 export interface AdminOAuthGrant {
   id: string;
+  grantType: 'authorization_code' | 'client_credentials';
   clientId: string;
   clientName: string;
-  principalId: string;
+  principalId: string | null;
   principalEmail: string | null;
   principalDisplayName: string | null;
   scope: string;
+  expiresAt: string | null;
   revokedAt: string | null;
   createdAt: string;
 }
@@ -203,6 +222,8 @@ export interface PrincipalDetail {
   createdAt: string;
   mfaEnabled: boolean;
   recoveryCodesRemaining: number;
+  passkeysCount: number;
+  passkeys: PasskeyCredential[];
   activeSessionsCount: number;
   activeGrantsCount: number;
   recentEvents: Array<{
@@ -214,12 +235,57 @@ export interface PrincipalDetail {
   }>;
 }
 
+export interface SecurityPolicy {
+  requireAdminStrongAuth: boolean;
+  updatedAt: string | null;
+  updatedByPrincipalId: string | null;
+}
+
+export type FederationProviderKey = 'google' | 'github';
+
+export interface PublicFederationProvider {
+  provider: FederationProviderKey;
+  enabled: boolean;
+}
+
+export interface AdminFederationProvider {
+  provider: FederationProviderKey;
+  enabled: boolean;
+  configured: boolean;
+  clientId: string;
+  clientIdSource: 'database' | 'env' | 'none';
+  hasSecret: boolean;
+  secretSource: 'database' | 'env' | 'none';
+  allowedDomains: string[];
+  updatedAt: string | null;
+  updatedByPrincipalId: string | null;
+}
+
+export interface AdminFederationProvidersResponse {
+  callbackUrl: string;
+  providers: AdminFederationProvider[];
+}
+
+export interface LinkedIdentityItem {
+  id: string;
+  provider: FederationProviderKey | string;
+  providerUserId: string;
+  email: string | null;
+  displayName: string | null;
+  linkedAt: string;
+  lastUsedAt: string | null;
+}
+
 export interface OidcAuthorizeContext {
   clientId: string;
   clientName: string;
   clientType: 'public' | 'confidential';
   redirectUri: string;
   scopes: string[];
+  consentPolicy: ConsentPolicy;
+  consentRequired: boolean;
+  hasExistingConsent: boolean;
+  newlyRequestedScopes: string[];
 }
 
 export interface OidcAuthorizeResult {
@@ -236,6 +302,136 @@ export interface OidcTokenResult {
   refresh_token?: string;
   id_token: string;
   scope: string;
+}
+
+export interface M2mTokenResult {
+  token_type: 'Bearer';
+  access_token: string;
+  expires_in: number;
+  scope: string;
+}
+
+export interface TokenIntrospectResult {
+  active: boolean;
+  token_type?: string;
+  scope?: string;
+  client_id?: string;
+  sub?: string;
+  iss?: string;
+  exp?: number;
+  iat?: number;
+  jti?: string;
+  grant_type?: string;
+}
+
+export interface OidcLogoutContextResult {
+  clientId: string | null;
+  clientName: string | null;
+  hasVerifiedHint: boolean;
+  postLogoutRedirectUri: string | null;
+  redirectUrl: string | null;
+  signedIn: boolean;
+  signedInEmail: string | null;
+}
+
+export interface OidcLogoutResult {
+  loggedOut: true;
+  redirectUrl: string | null;
+}
+
+export type McpScope =
+  | 'mcp:read'
+  | 'mcp:principals'
+  | 'mcp:clients'
+  | 'mcp:audit'
+  | 'mcp:admin';
+
+export interface McpSettings {
+  enabled: boolean;
+  allowAnonymousDiscovery: boolean;
+  allowedOrigins: string[];
+  updatedAt: string | null;
+  updatedByPrincipalId: string | null;
+}
+
+export interface McpRuntimeHealth {
+  online: boolean;
+  url: string;
+  transport: 'streamable-http';
+  protocolVersion: string;
+  error: string | null;
+}
+
+export interface McpToolPolicy {
+  name: string;
+  title: string;
+  description: string;
+  category: 'principals' | 'clients' | 'security' | 'audit' | 'grants';
+  defaultScope: McpScope;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  inputSchema: Record<string, unknown>;
+  enabled: boolean;
+  requiredScope: McpScope;
+  updatedAt: string | null;
+}
+
+export interface McpResourceSpec {
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+  requiredScope: McpScope;
+}
+
+export interface McpTokenSummary {
+  id: string;
+  principalId: string;
+  principalEmail: string | null;
+  principalDisplayName: string | null;
+  principalRole: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: McpScope[];
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateMcpTokenResult {
+  id: string;
+  token: string;
+  tokenPrefix: string;
+  name: string;
+  principalId: string;
+  scopes: McpScope[];
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface McpInvocationRecord {
+  id: string;
+  tokenId: string | null;
+  tokenName: string | null;
+  principalId: string | null;
+  principalEmail: string | null;
+  toolName: string;
+  outcome: 'success' | 'failure' | 'denied';
+  durationMs: number;
+  errorMessage: string | null;
+  metadata: Record<string, unknown>;
+  occurredAt: string;
+}
+
+export interface McpOverviewResponse {
+  settings: McpSettings;
+  runtime: McpRuntimeHealth;
+  availableScopes: McpScope[];
+  tools: McpToolPolicy[];
+  resources: McpResourceSpec[];
+  tokens: McpTokenSummary[];
+  invocations: McpInvocationRecord[];
 }
 
 function extractErrorMessage(payload: unknown, fallback: string): string {
@@ -450,6 +646,13 @@ export const api = {
     });
   },
 
+  revokeAllSessions(): Promise<{ revoked: true; revokedCount: number }> {
+    return request<{ revoked: true; revokedCount: number }>(
+      '/v1/auth/sessions/revoke-all',
+      { method: 'POST' },
+    );
+  },
+
   getTotpStatus(): Promise<TotpStatus> {
     return request<TotpStatus>('/v1/auth/mfa/totp/status');
   },
@@ -533,6 +736,16 @@ export const api = {
     return request('/v1/auth/passkeys/authentication/verify', {
       method: 'POST',
       body: JSON.stringify(input),
+    });
+  },
+
+  renamePasskey(
+    credentialId: string,
+    name: string,
+  ): Promise<{ renamed: true; credentialId: string; name: string }> {
+    return request(`/v1/auth/passkeys/${encodeURIComponent(credentialId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
     });
   },
 
@@ -626,7 +839,10 @@ export const api = {
   createClient(input: {
     name: string;
     clientType: 'public' | 'confidential';
-    redirectUris: string[];
+    consentPolicy?: ConsentPolicy;
+    redirectUris?: string[];
+    postLogoutRedirectUris?: string[];
+    grantTypes?: OAuthGrantType[];
     allowedScopes?: string[];
   }): Promise<CreatedClientResult> {
     return request<CreatedClientResult>('/v1/admin/clients', {
@@ -640,7 +856,10 @@ export const api = {
     input: {
       name?: string;
       enabled?: boolean;
+      consentPolicy?: ConsentPolicy;
       redirectUris?: string[];
+      postLogoutRedirectUris?: string[];
+      grantTypes?: OAuthGrantType[];
       allowedScopes?: string[];
     },
   ): Promise<{ updated: true; clientId: string }> {
@@ -695,6 +914,90 @@ export const api = {
     );
   },
 
+  revokePrincipalPasskey(
+    principalId: string,
+    credentialId: string,
+  ): Promise<{ removed: true; credentialId: string }> {
+    return request(
+      `/v1/admin/principals/${encodeURIComponent(principalId)}/passkeys/${encodeURIComponent(credentialId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  getSecurityPolicy(): Promise<SecurityPolicy> {
+    return request<SecurityPolicy>('/v1/admin/security-policy');
+  },
+
+  updateSecurityPolicy(input: {
+    requireAdminStrongAuth: boolean;
+  }): Promise<SecurityPolicy> {
+    return request<SecurityPolicy>('/v1/admin/security-policy', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listPublicSsoProviders(): Promise<{ providers: PublicFederationProvider[] }> {
+    return request<{ providers: PublicFederationProvider[] }>(
+      '/v1/auth/sso/providers',
+    );
+  },
+
+  beginSsoLogin(
+    provider: FederationProviderKey,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return request<{ url: string; expiresAt: string }>(
+      `/v1/auth/sso/${encodeURIComponent(provider)}/url`,
+    );
+  },
+
+  beginSsoLink(
+    provider: FederationProviderKey,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return request<{ url: string; expiresAt: string }>(
+      `/v1/auth/sso/${encodeURIComponent(provider)}/link/url`,
+      { method: 'POST' },
+    );
+  },
+
+  listLinkedIdentities(): Promise<{ identities: LinkedIdentityItem[] }> {
+    return request<{ identities: LinkedIdentityItem[] }>('/v1/auth/identities');
+  },
+
+  unlinkIdentity(
+    provider: FederationProviderKey,
+  ): Promise<{ unlinked: true; provider: FederationProviderKey }> {
+    return request<{ unlinked: true; provider: FederationProviderKey }>(
+      `/v1/auth/identities/${encodeURIComponent(provider)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listAdminFederationProviders(): Promise<AdminFederationProvidersResponse> {
+    return request<AdminFederationProvidersResponse>(
+      '/v1/admin/federation/providers',
+    );
+  },
+
+  updateAdminFederationProvider(
+    provider: FederationProviderKey,
+    input: {
+      enabled?: boolean;
+      clientId?: string;
+      clientSecret?: string;
+      clearSecret?: boolean;
+      allowedDomains?: string[];
+    },
+  ): Promise<AdminFederationProvider> {
+    return request<AdminFederationProvider>(
+      `/v1/admin/federation/providers/${encodeURIComponent(provider)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
   rotateClientSecret(
     clientId: string,
   ): Promise<{ clientId: string; clientSecret: string }> {
@@ -727,6 +1030,7 @@ export const api = {
     codeChallengeMethod: 'S256';
     state?: string;
     nonce?: string;
+    prompt?: 'consent' | 'login' | 'none';
   }): Promise<OidcAuthorizeContext> {
     const search = new URLSearchParams({
       clientId: params.clientId,
@@ -736,6 +1040,7 @@ export const api = {
       codeChallengeMethod: params.codeChallengeMethod,
       ...(params.state ? { state: params.state } : {}),
       ...(params.nonce ? { nonce: params.nonce } : {}),
+      ...(params.prompt ? { prompt: params.prompt } : {}),
     });
     return request<OidcAuthorizeContext>(
       `/v1/oauth/authorize/context?${search.toString()}`,
@@ -750,6 +1055,7 @@ export const api = {
     codeChallengeMethod: 'S256';
     state?: string;
     nonce?: string;
+    prompt?: 'consent' | 'login' | 'none';
   }): Promise<OidcAuthorizeResult> {
     return request<OidcAuthorizeResult>('/v1/oauth/authorize', {
       method: 'POST',
@@ -770,10 +1076,91 @@ export const api = {
     });
   },
 
-  revokeOAuthToken(token: string): Promise<{ revoked: true }> {
+  exchangeM2mToken(input: {
+    clientId: string;
+    clientSecret: string;
+    scope?: string;
+  }): Promise<M2mTokenResult> {
+    return request<M2mTokenResult>('/v1/oauth/token', {
+      method: 'POST',
+      body: JSON.stringify({
+        grant_type: 'client_credentials',
+        client_id: input.clientId,
+        client_secret: input.clientSecret,
+        ...(input.scope?.trim() ? { scope: input.scope.trim() } : {}),
+      }),
+    });
+  },
+
+  introspectToken(input: {
+    token: string;
+    clientId?: string;
+    clientSecret?: string;
+  }): Promise<TokenIntrospectResult> {
+    return request<TokenIntrospectResult>('/v1/oauth/introspect', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: input.token,
+        ...(input.clientId ? { client_id: input.clientId } : {}),
+        ...(input.clientSecret ? { client_secret: input.clientSecret } : {}),
+      }),
+    });
+  },
+
+  revokeOAuthToken(
+    input:
+      | string
+      | { token: string; clientId?: string; clientSecret?: string },
+  ): Promise<{ revoked: true }> {
+    const body =
+      typeof input === 'string'
+        ? { token: input }
+        : {
+            token: input.token,
+            ...(input.clientId ? { client_id: input.clientId } : {}),
+            ...(input.clientSecret ? { client_secret: input.clientSecret } : {}),
+          };
     return request('/v1/oauth/revoke', {
       method: 'POST',
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(body),
+    });
+  },
+
+  getLogoutContext(params: {
+    idTokenHint?: string;
+    clientId?: string;
+    postLogoutRedirectUri?: string;
+    state?: string;
+  }): Promise<OidcLogoutContextResult> {
+    const search = new URLSearchParams();
+    if (params.idTokenHint) search.set('id_token_hint', params.idTokenHint);
+    if (params.clientId) search.set('client_id', params.clientId);
+    if (params.postLogoutRedirectUri) {
+      search.set('post_logout_redirect_uri', params.postLogoutRedirectUri);
+    }
+    if (params.state) search.set('state', params.state);
+    const qs = search.toString();
+    return request<OidcLogoutContextResult>(
+      qs ? `/v1/oauth/logout/context?${qs}` : '/v1/oauth/logout/context',
+    );
+  },
+
+  confirmOidcLogout(input: {
+    idTokenHint?: string;
+    clientId?: string;
+    postLogoutRedirectUri?: string;
+    state?: string;
+  }): Promise<OidcLogoutResult> {
+    return request<OidcLogoutResult>('/v1/oauth/logout', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(input.idTokenHint ? { id_token_hint: input.idTokenHint } : {}),
+        ...(input.clientId ? { client_id: input.clientId } : {}),
+        ...(input.postLogoutRedirectUri
+          ? { post_logout_redirect_uri: input.postLogoutRedirectUri }
+          : {}),
+        ...(input.state ? { state: input.state } : {}),
+      }),
     });
   },
 
@@ -784,6 +1171,79 @@ export const api = {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
+    });
+  },
+
+  getMcpOverview(): Promise<McpOverviewResponse> {
+    return request<McpOverviewResponse>('/v1/admin/mcp/overview');
+  },
+
+  updateMcpSettings(input: {
+    enabled?: boolean;
+    allowAnonymousDiscovery?: boolean;
+    allowedOrigins?: string[];
+  }): Promise<McpSettings> {
+    return request<McpSettings>('/v1/admin/mcp/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateMcpToolPolicy(
+    toolName: string,
+    input: { enabled?: boolean; requiredScope?: McpScope },
+  ): Promise<McpToolPolicy> {
+    return request<McpToolPolicy>(
+      `/v1/admin/mcp/tools/${encodeURIComponent(toolName)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
+  },
+
+  createMcpToken(input: {
+    name: string;
+    principalId?: string;
+    scopes: McpScope[];
+    expiresInDays?: number;
+  }): Promise<CreateMcpTokenResult> {
+    return request<CreateMcpTokenResult>('/v1/admin/mcp/tokens', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  revokeMcpToken(tokenId: string): Promise<{ revoked: true; id: string }> {
+    return request<{ revoked: true; id: string }>(
+      `/v1/admin/mcp/tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: 'POST' },
+    );
+  },
+
+  listMcpInvocations(
+    limit = 50,
+  ): Promise<{ invocations: McpInvocationRecord[] }> {
+    return request<{ invocations: McpInvocationRecord[] }>(
+      `/v1/admin/mcp/invocations?limit=${limit}`,
+    );
+  },
+
+  testMcpTool(
+    toolName: string,
+    args?: Record<string, unknown>,
+  ): Promise<{
+    toolName: string;
+    durationMs: number;
+    result: Record<string, unknown>;
+  }> {
+    return request<{
+      toolName: string;
+      durationMs: number;
+      result: Record<string, unknown>;
+    }>('/v1/admin/mcp/test-tool', {
+      method: 'POST',
+      body: JSON.stringify({ toolName, arguments: args ?? {} }),
     });
   },
 };

@@ -6,13 +6,6 @@ import { MailCheck, ShieldCheck, UserPlus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LocaleToggle } from '@/components/console/locale-toggle';
@@ -81,9 +74,9 @@ export default function RegisterPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex h-14 items-center justify-between border-b border-border px-4 sm:px-6">
+      <header className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <ShieldCheck className="size-4" />
           </div>
           <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">
@@ -101,133 +94,131 @@ export default function RegisterPage() {
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: 'easeOut' }}
-          className="w-full max-w-md"
+          className="w-full max-w-[380px] space-y-7"
         >
-          <Card className="gap-4 py-6 shadow-none">
-            {submittedEmail ? (
-              <>
-                <CardHeader className="px-6 pb-0">
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    <MailCheck className="size-4" />
-                    <span>{t.pages.register.acceptedTitle}</span>
-                  </div>
-                  <CardTitle className="mt-1 font-heading text-xl font-semibold">
-                    {t.pages.register.acceptedTitle}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {t.pages.register.acceptedDesc(submittedEmail)}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3 px-6 pt-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-[44px] w-full"
-                    disabled={resending}
-                    onClick={handleResend}
-                  >
-                    {resending
-                      ? t.auth.sending
-                      : t.pages.register.resendButton}
-                  </Button>
-                  <Link
-                    href="/verify-email"
-                    className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  >
-                    {t.pages.verifyEmail.title}
-                  </Link>
-                </CardContent>
-              </>
-            ) : (
-              <>
-                <CardHeader className="px-6 pb-0">
-                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    <UserPlus className="size-3.5" />
-                    <span>{t.brand.shortName}</span>
-                  </div>
-                  <CardTitle className="mt-1 font-heading text-xl font-semibold">
-                    {t.pages.register.title}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {t.pages.register.description}
-                  </CardDescription>
-                </CardHeader>
+          {submittedEmail ? (
+            <>
+              <div className="flex flex-col items-center text-center">
+                <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-brand-accent/12 text-brand-accent">
+                  <MailCheck className="size-5" />
+                </div>
+                <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+                  {t.pages.register.acceptedTitle}
+                </h1>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {t.pages.register.acceptedDesc(submittedEmail)}
+                </p>
+              </div>
+              <div className="space-y-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full"
+                  disabled={resending}
+                  onClick={handleResend}
+                >
+                  {resending
+                    ? t.auth.sending
+                    : t.pages.register.resendButton}
+                </Button>
+                <Link
+                  href="/verify-email"
+                  className="inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+                >
+                  {t.pages.verifyEmail.title}
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col items-center text-center">
+                <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+                  <UserPlus className="size-5" />
+                </div>
+                <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+                  {t.pages.register.title}
+                </h1>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {t.pages.register.description}
+                </p>
+              </div>
 
-                <CardContent className="px-6 pt-0">
-                  <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="reg-name">
-                        {t.pages.register.displayNameLabel}
-                      </Label>
-                      <Input
-                        id="reg-name"
-                        maxLength={120}
-                        value={displayName}
-                        onChange={(event) => setDisplayName(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="reg-email">
-                        {t.pages.register.emailLabel}
-                      </Label>
-                      <Input
-                        id="reg-email"
-                        type="email"
-                        dir="ltr"
-                        required
-                        autoComplete="email"
-                        value={email}
-                        onChange={(event) => setEmail(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="reg-password">
-                        {t.pages.register.passwordLabel}
-                      </Label>
-                      <Input
-                        id="reg-password"
-                        type="password"
-                        dir="ltr"
-                        required
-                        minLength={12}
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(event) => setPassword(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="reg-confirm">
-                        {t.pages.register.confirmLabel}
-                      </Label>
-                      <Input
-                        id="reg-confirm"
-                        type="password"
-                        dir="ltr"
-                        required
-                        minLength={12}
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        onChange={(event) =>
-                          setConfirmPassword(event.target.value)
-                        }
-                      />
-                    </div>
-                    <Button
-                      type="submit"
-                      className="min-h-[44px] w-full"
-                      disabled={busy}
-                    >
-                      {busy
-                        ? t.pages.register.submitting
-                        : t.pages.register.submit}
-                    </Button>
-                  </form>
-                </CardContent>
-              </>
-            )}
-          </Card>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-name" className="px-1 text-xs text-muted-foreground">
+                    {t.pages.register.displayNameLabel}
+                  </Label>
+                  <Input
+                    id="reg-name"
+                    maxLength={120}
+                    className="h-11 rounded-full px-4"
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-email" className="px-1 text-xs text-muted-foreground">
+                    {t.pages.register.emailLabel}
+                  </Label>
+                  <Input
+                    id="reg-email"
+                    type="email"
+                    dir="ltr"
+                    required
+                    autoComplete="email"
+                    className="h-11 rounded-full px-4"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-password" className="px-1 text-xs text-muted-foreground">
+                    {t.pages.register.passwordLabel}
+                  </Label>
+                  <Input
+                    id="reg-password"
+                    type="password"
+                    dir="ltr"
+                    required
+                    minLength={12}
+                    autoComplete="new-password"
+                    className="h-11 rounded-full px-4"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-confirm" className="px-1 text-xs text-muted-foreground">
+                    {t.pages.register.confirmLabel}
+                  </Label>
+                  <Input
+                    id="reg-confirm"
+                    type="password"
+                    dir="ltr"
+                    required
+                    minLength={12}
+                    autoComplete="new-password"
+                    className="h-11 rounded-full px-4"
+                    value={confirmPassword}
+                    onChange={(event) =>
+                      setConfirmPassword(event.target.value)
+                    }
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  className="h-11 w-full"
+                  disabled={busy}
+                >
+                  {busy
+                    ? t.pages.register.submitting
+                    : t.pages.register.submit}
+                </Button>
+              </form>
+            </>
+          )}
 
-          <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+          <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
             <Link href="/account" className="hover:text-foreground hover:underline">
               {t.pages.register.alreadyHaveAccount}
             </Link>

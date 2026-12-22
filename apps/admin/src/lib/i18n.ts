@@ -58,6 +58,7 @@ export interface Translations {
     clients: { label: string; description: string };
     grants: { label: string; description: string };
     signingKeys: { label: string; description: string };
+    mcp: { label: string; description: string };
     audit: { label: string; description: string };
     security: { label: string; description: string };
   };
@@ -102,6 +103,9 @@ export interface Translations {
     verificationFailed: string;
     adminRoleRequiredTitle: string;
     adminRoleRequiredBody: (identity: string, role: string) => string;
+    strongAuthRequiredTitle: string;
+    strongAuthRequiredBody: string;
+    openAccountSecurityButton: string;
     signOutAndSwitch: string;
     resetPasswordTitle: string;
     resetPasswordDescription: string;
@@ -161,6 +165,7 @@ export interface Translations {
       jwks: string;
       revocation: string;
       introspection: string;
+      endSession: string;
     };
     readinessTitle: string;
     readinessDesc: string;
@@ -250,6 +255,14 @@ export interface Translations {
     resetMfaButton: string;
     resetMfaConfirm: string;
     resetMfaToast: string;
+    passkeysCountLabel: string;
+    passkeysSectionLabel: string;
+    noPasskeysForPrincipal: string;
+    revokePasskeyButton: string;
+    revokePasskeyConfirmTitle: string;
+    revokePasskeyConfirmDesc: (name: string) => string;
+    revokePasskeyConfirmButton: string;
+    revokedPasskeyToast: string;
     recentActivityLabel: string;
     noRecentActivity: string;
     actionFailedToast: string;
@@ -268,6 +281,7 @@ export interface Translations {
       clientId: string;
       redirectUris: string;
       allowedScopes: string;
+      consentPolicy: string;
       enabled: string;
       edit: string;
     };
@@ -279,12 +293,19 @@ export interface Translations {
       public: string;
       confidential: string;
     };
+    consentPolicyLabels: {
+      always: string;
+      remember: string;
+      first_party: string;
+    };
     createDialog: {
       title: string;
       description: string;
       nameLabel: string;
       namePlaceholder: string;
       typeLabel: string;
+      consentPolicyLabel: string;
+      consentPolicyHint: string;
       redirectsLabel: string;
       scopesLabel: string;
       requiredScope: string;
@@ -316,10 +337,52 @@ export interface Translations {
     rotateSecretSuccess: string;
     rotateSecretFailed: string;
     testPkceButton: string;
+    testM2mButton: string;
+    testLogoutButton: string;
     qrButton: string;
     qrDialogTitle: (name: string) => string;
     qrDialogDesc: string;
     copyAuthorizeUrl: string;
+    grantTypesLabel: string;
+    clientCredentialsConfidentialHint: string;
+    postLogoutRedirectsLabel: string;
+    redirectsOptionalPlaceholder: string;
+    m2mOnlyNoRedirects: string;
+    customScopesLabel: string;
+    customScopesHint: string;
+    invalidCustomScopeError: (scopes: string) => string;
+    scopeRequiredError: string;
+    grantTypeRequiredError: string;
+    m2mBench: {
+      title: (name: string) => string;
+      m2mTab: string;
+      logoutTab: string;
+      secretLabel: string;
+      secretPlaceholder: string;
+      secretRequiredError: string;
+      scopeLabel: string;
+      scopeHint: string;
+      issueButton: string;
+      issuingButton: string;
+      issuedToast: string;
+      issueFailedToast: string;
+      introspectButton: string;
+      introspectingButton: string;
+      introspectFailedToast: string;
+      revokeButton: string;
+      revokingButton: string;
+      revokedToast: string;
+      revokeFailedToast: string;
+      accessTokenLabel: string;
+      decodedClaimsLabel: string;
+      introspectResultLabel: string;
+      logoutDescription: string;
+      postLogoutUriLabel: string;
+      stateLabel: string;
+      idTokenHintLabel: string;
+      logoutUrlLabel: string;
+      openLogoutPageButton: string;
+    };
   };
   grants: {
     title: string;
@@ -335,6 +398,13 @@ export interface Translations {
       issued: string;
       action: string;
     };
+    grantTypes: {
+      authorization_code: string;
+      client_credentials: string;
+    };
+    m2mServicePrincipal: string;
+    expiredLabel: string;
+    expiresPrefix: string;
     revokedLabel: string;
     revokeButton: string;
     revokeTitle: string;
@@ -446,6 +516,7 @@ export interface Translations {
     sessionColumns: {
       sessionId: string;
       created: string;
+      lastActive: string;
       expires: string;
       context: string;
       action: string;
@@ -457,6 +528,71 @@ export interface Translations {
     revokingSession: string;
     sessionRevokedToast: string;
     sessionRevokeFailed: string;
+    signOutAllButton: string;
+    signOutAllDialog: {
+      title: string;
+      description: string;
+      confirm: string;
+      submitting: string;
+      successToast: (count: number) => string;
+      failedToast: string;
+    };
+    policyCard: {
+      title: string;
+      description: string;
+      requireAdminStrongAuthLabel: string;
+      requireAdminStrongAuthHint: string;
+      selfLockoutHint: string;
+      enabledToast: string;
+      disabledToast: string;
+      updateFailedToast: string;
+      lastUpdatedPrefix: string;
+      neverUpdated: string;
+    };
+    sso: {
+      googleLabel: string;
+      githubLabel: string;
+      continueWithGoogle: string;
+      continueWithGitHub: string;
+      connecting: string;
+      popupBlocked: string;
+      authFailed: string;
+      adminCardTitle: string;
+      adminCardDescription: string;
+      callbackUrlLabel: string;
+      callbackUrlCopyLabel: string;
+      enabledLabel: string;
+      configuredLabel: string;
+      notConfiguredLabel: string;
+      clientIdLabel: string;
+      clientSecretLabel: string;
+      secretConfiguredPlaceholder: string;
+      secretUnsetPlaceholder: string;
+      secretSourceDb: string;
+      secretSourceEnv: string;
+      secretSourceNone: string;
+      clearSecretButton: string;
+      allowedDomainsLabel: string;
+      allowedDomainsPlaceholder: string;
+      allowedDomainsHint: string;
+      saveButton: string;
+      savingButton: string;
+      savedToast: (provider: string) => string;
+      saveFailedToast: string;
+      connectedTitle: string;
+      connectedDescription: string;
+      notConnected: string;
+      connectButton: string;
+      disconnectButton: string;
+      connectedToast: (provider: string) => string;
+      disconnectedToast: (provider: string) => string;
+      disconnectFailedToast: string;
+      disconnectTitle: (provider: string) => string;
+      disconnectDescription: string;
+      confirmDisconnect: string;
+      linkedSincePrefix: string;
+      lastUsedPrefix: string;
+    };
     enrollDialog: {
       step1Title: string;
       step1Desc: string;
@@ -512,6 +648,7 @@ export interface Translations {
       syncedLabel: string;
       notSyncedLabel: string;
       neverUsed: string;
+      renameButton: string;
       removeButton: string;
       columns: {
         name: string;
@@ -530,6 +667,15 @@ export interface Translations {
         passwordMinHint: string;
         submit: string;
         registering: string;
+        successToast: string;
+        failedToast: string;
+      };
+      renameDialog: {
+        title: string;
+        description: string;
+        nameLabel: string;
+        submit: string;
+        saving: string;
         successToast: string;
         failedToast: string;
       };
@@ -645,6 +791,11 @@ export interface Translations {
       denyButton: string;
       approving: string;
       signInToAuthorize: string;
+      continuingTitle: (clientName: string) => string;
+      continuingDesc: string;
+      rememberNote: string;
+      newScopeTag: string;
+      expandedAccessNote: string;
     };
     oidcCallback: {
       title: string;
@@ -656,6 +807,168 @@ export interface Translations {
       tokenSummary: string;
       revokeTestButton: string;
       revokedToast: string;
+    };
+    oidcLogout: {
+      title: string;
+      description: string;
+      clientDescription: (clientName: string) => string;
+      invalidTitle: string;
+      invalidDesc: string;
+      signedInAs: string;
+      returnTargetLabel: string;
+      confirmButton: string;
+      confirmingButton: string;
+      staySignedInButton: string;
+      loggedOutTitle: string;
+      loggedOutDesc: string;
+      noSessionTitle: string;
+      noSessionDesc: string;
+      continueReturnButton: string;
+      accountPortalButton: string;
+      failedToast: string;
+    };
+  };
+  mcp: {
+    stats: {
+      serverStatus: string;
+      runtimeHealth: string;
+      enabledTools: string;
+      activeTokens: string;
+      runtimeOnline: string;
+      runtimeOffline: string;
+      runtimeTransportSub: string;
+      toolsSub: (total: number) => string;
+      tokensSub: (revoked: number) => string;
+      enabledSub: string;
+      disabledSub: string;
+    };
+    settingsCard: {
+      title: string;
+      description: string;
+      endpointLabel: string;
+      endpointCopyLabel: string;
+      enabledLabel: string;
+      enabledHint: string;
+      anonymousLabel: string;
+      anonymousHint: string;
+      originsLabel: string;
+      originsPlaceholder: string;
+      originsHint: string;
+      saveButton: string;
+      savingButton: string;
+      savedToast: string;
+      saveFailedToast: string;
+    };
+    connectCard: {
+      title: string;
+      description: string;
+      tabs: {
+        claude: string;
+        cursor: string;
+        curl: string;
+      };
+      copyLabel: string;
+    };
+    tokensCard: {
+      title: string;
+      description: string;
+      issueButton: string;
+      emptyTitle: string;
+      emptyDescription: string;
+      columns: {
+        name: string;
+        prefix: string;
+        owner: string;
+        scopes: string;
+        lastUsed: string;
+        status: string;
+        action: string;
+      };
+      neverUsed: string;
+      revokedLabel: string;
+      expiredLabel: string;
+      activeLabel: string;
+      revokeButton: string;
+      createDialog: {
+        title: string;
+        description: string;
+        nameLabel: string;
+        namePlaceholder: string;
+        ownerLabel: string;
+        scopesLabel: string;
+        expiryLabel: string;
+        expiryNever: string;
+        expiry7d: string;
+        expiry30d: string;
+        expiry90d: string;
+        expiry365d: string;
+        submit: string;
+        submitting: string;
+        scopeRequiredError: string;
+        createdToast: string;
+        failedToast: string;
+      };
+      revealDialog: {
+        title: string;
+        description: string;
+        tokenLabel: string;
+        copyLabel: string;
+      };
+      revokeDialog: {
+        title: string;
+        description: (name: string) => string;
+        confirm: string;
+        revoking: string;
+        successToast: string;
+        failedToast: string;
+      };
+    };
+    toolsCard: {
+      title: string;
+      description: string;
+      searchPlaceholder: string;
+      columns: {
+        tool: string;
+        scope: string;
+        safety: string;
+        status: string;
+      };
+      readOnlyLabel: string;
+      mutationLabel: string;
+      destructiveLabel: string;
+      toggleToast: (name: string, enabled: boolean) => string;
+      scopeToast: (name: string, scope: string) => string;
+      updateFailedToast: string;
+    };
+    testBench: {
+      title: string;
+      description: string;
+      toolLabel: string;
+      argumentsLabel: string;
+      runButton: string;
+      runningButton: string;
+      invalidJsonError: string;
+      resultLabel: (durationMs: number) => string;
+      failedToast: string;
+    };
+    resourcesCard: {
+      title: string;
+      description: string;
+    };
+    invocationsCard: {
+      title: string;
+      description: string;
+      emptyTitle: string;
+      emptyDescription: string;
+      columns: {
+        occurred: string;
+        tool: string;
+        caller: string;
+        outcome: string;
+        duration: string;
+      };
+      adminConsoleCaller: string;
+      outcomeDenied: string;
     };
   };
 }
@@ -743,6 +1056,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         description:
           'Review immutable authentication, MFA, and administrative events.',
       },
+      mcp: {
+        label: 'MCP Server',
+        description:
+          'Manage standalone MCP server transport, scoped access tokens, tool governance, and agent invocation audits.',
+      },
       security: {
         label: 'Account & MFA',
         description:
@@ -796,6 +1114,10 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       adminRoleRequiredTitle: 'Administrator Role Required',
       adminRoleRequiredBody: (identity, role) =>
         `Signed in as ${identity} (${role}). Only administrator principals can access the control plane.`,
+      strongAuthRequiredTitle: 'MFA or Passkey Required',
+      strongAuthRequiredBody:
+        'Your organization requires administrator accounts to enroll either an authenticator app (TOTP) or a WebAuthn passkey before accessing the Admin Console.',
+      openAccountSecurityButton: 'Go to Account Security',
       signOutAndSwitch: 'Sign out and switch account',
       resetPasswordTitle: 'Reset Password',
       resetPasswordDescription:
@@ -864,6 +1186,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         jwks: 'JWKS URI',
         revocation: 'Revocation Endpoint',
         introspection: 'Introspection Endpoint',
+        endSession: 'End Session Endpoint (Logout)',
       },
       readinessTitle: 'Runtime Readiness',
       readinessDesc: 'Database connectivity and cryptographic key readiness.',
@@ -962,6 +1285,15 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       resetMfaButton: 'Reset MFA',
       resetMfaConfirm: 'Reset TOTP & recovery codes for this user?',
       resetMfaToast: 'Principal TOTP MFA reset',
+      passkeysCountLabel: 'Registered Passkeys',
+      passkeysSectionLabel: 'Passkeys',
+      noPasskeysForPrincipal: 'No passkeys registered for this principal.',
+      revokePasskeyButton: 'Revoke',
+      revokePasskeyConfirmTitle: 'Revoke user passkey?',
+      revokePasskeyConfirmDesc: (name) =>
+        `Remove "${name}" from this account immediately. The user will no longer be able to sign in with it.`,
+      revokePasskeyConfirmButton: 'Revoke Passkey',
+      revokedPasskeyToast: 'Principal passkey revoked',
       recentActivityLabel: 'Recent Principal Events',
       noRecentActivity: 'No recent events recorded for this principal.',
       actionFailedToast: 'Administrative action failed',
@@ -982,6 +1314,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         clientId: 'Client ID',
         redirectUris: 'Redirect URIs',
         allowedScopes: 'Allowed Scopes',
+        consentPolicy: 'Consent',
         enabled: 'Enabled',
         edit: 'Edit',
       },
@@ -993,6 +1326,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         public: 'Public (PKCE S256)',
         confidential: 'Confidential (Client Secret)',
       },
+      consentPolicyLabels: {
+        always: 'Always prompt',
+        remember: 'Remember approval',
+        first_party: 'First-party (silent)',
+      },
       createDialog: {
         title: 'Register OAuth 2.0 Client',
         description:
@@ -1000,6 +1338,9 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         nameLabel: 'Application name',
         namePlaceholder: 'Momken Customer Portal',
         typeLabel: 'Client authentication type',
+        consentPolicyLabel: 'Consent policy',
+        consentPolicyHint:
+          'Choose whether users see a consent prompt every time, only once per scope set, or skip it for trusted first-party apps. prompt=consent always forces a prompt.',
         redirectsLabel: 'Allowlisted redirect URIs (one per line)',
         scopesLabel: 'Allowed scopes',
         requiredScope: 'Required',
@@ -1035,36 +1376,92 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       rotateSecretSuccess: 'Client secret rotated — copy the new secret now',
       rotateSecretFailed: 'Failed to rotate client secret',
       testPkceButton: 'Test PKCE',
+      testM2mButton: 'Test M2M',
+      testLogoutButton: 'Test Logout',
       qrButton: 'QR',
       qrDialogTitle: (name) => `Sign-in QR for ${name}`,
       qrDialogDesc:
         'Scan or share this OIDC authorization QR link to launch a PKCE flow for this application.',
       copyAuthorizeUrl: 'Authorize URL',
+      grantTypesLabel: 'Allowed OAuth 2.0 grant types',
+      clientCredentialsConfidentialHint:
+        'Switch client type to Confidential to enable client_credentials M2M tokens.',
+      postLogoutRedirectsLabel:
+        'Allowlisted post-logout redirect URIs (one per line)',
+      redirectsOptionalPlaceholder:
+        'Optional when authorization_code is disabled',
+      m2mOnlyNoRedirects: 'M2M only (no browser redirects)',
+      customScopesLabel: 'Custom API scopes (space or comma-separated)',
+      customScopesHint:
+        'Letters, numbers, ., _, :, /, and - only (up to 64 chars per scope).',
+      invalidCustomScopeError: (scopes) =>
+        `Invalid custom scope format: ${scopes}`,
+      scopeRequiredError: 'Configure at least one allowed scope',
+      grantTypeRequiredError: 'Select at least one grant type',
+      m2mBench: {
+        title: (name) => `Token & Logout Bench — ${name}`,
+        m2mTab: 'M2M Client Credentials',
+        logoutTab: 'OIDC RP Logout',
+        secretLabel: 'Client Secret',
+        secretPlaceholder: 'Paste confidential client secret',
+        secretRequiredError: 'Enter the client secret to mint an M2M token',
+        scopeLabel: 'Requested scope(s)',
+        scopeHint:
+          'Leave blank to request all non-OIDC allowed scopes, or specify a subset such as api:read.',
+        issueButton: 'Request M2M Token',
+        issuingButton: 'Requesting…',
+        issuedToast: 'M2M access token issued',
+        issueFailedToast: 'Failed to request M2M token',
+        introspectButton: 'Introspect Token',
+        introspectingButton: 'Introspecting…',
+        introspectFailedToast: 'Failed to introspect token',
+        revokeButton: 'Revoke Token',
+        revokingButton: 'Revoking…',
+        revokedToast: 'M2M token revoked',
+        revokeFailedToast: 'Failed to revoke M2M token',
+        accessTokenLabel: 'RS256 Access Token',
+        decodedClaimsLabel: 'Decoded JWT Payload',
+        introspectResultLabel: 'Introspection Response',
+        logoutDescription:
+          'Preview or launch OIDC RP-Initiated Logout (end_session_endpoint) for this client.',
+        postLogoutUriLabel: 'post_logout_redirect_uri',
+        stateLabel: 'state (optional)',
+        idTokenHintLabel: 'id_token_hint (optional)',
+        logoutUrlLabel: 'End Session Endpoint URL',
+        openLogoutPageButton: 'Open Logout Confirmation',
+      },
     },
     grants: {
       title: 'Active OAuth Grants',
       description:
-        'Inspect active refresh/access token families issued across clients and revoke compromised sessions.',
-      searchPlaceholder: 'Search client, user, or scopes…',
+        'Inspect active authorization code token families and M2M client credentials tokens across applications.',
+      searchPlaceholder: 'Search client, user, grant type, or scopes…',
       emptyTitle: 'No OAuth grants issued yet',
       emptyDescription:
-        'Authorizations appear here when users complete an OAuth 2.0 / OIDC sign-in flow.',
+        'User sign-in authorizations and M2M client credentials tokens appear here once issued.',
       columns: {
         client: 'Application',
-        principal: 'User',
+        principal: 'Subject',
         scopes: 'Granted Scopes',
         status: 'Status',
         issued: 'Issued',
         action: 'Action',
       },
+      grantTypes: {
+        authorization_code: 'User OIDC Grant',
+        client_credentials: 'M2M Client Credentials',
+      },
+      m2mServicePrincipal: 'Service Client (M2M)',
+      expiredLabel: 'Expired',
+      expiresPrefix: 'Expires',
       revokedLabel: 'Revoked',
       revokeButton: 'Revoke',
       revokeTitle: 'Revoke OAuth token grant?',
       revokeDesc: (clientName, identity) =>
-        `Revoking this grant immediately invalidates all access and refresh tokens for ${identity} on ${clientName}.`,
+        `Revoking this grant immediately invalidates associated tokens for ${identity} on ${clientName}.`,
       revoking: 'Revoking…',
       confirmRevoke: 'Revoke Grant',
-      revokedToast: 'OAuth grant and token family revoked',
+      revokedToast: 'OAuth grant revoked',
       revokeFailedToast: 'Failed to revoke OAuth grant',
     },
     signingKeys: {
@@ -1179,6 +1576,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       sessionColumns: {
         sessionId: 'Session ID',
         created: 'Created',
+        lastActive: 'Last Active',
         expires: 'Expires',
         context: 'Context',
         action: 'Action',
@@ -1190,6 +1588,81 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       revokingSession: 'Revoking…',
       sessionRevokedToast: 'Session revoked',
       sessionRevokeFailed: 'Failed to revoke session',
+      signOutAllButton: 'Sign out of all devices',
+      signOutAllDialog: {
+        title: 'Sign out of all devices?',
+        description:
+          'This immediately revokes every active browser session for your account, including this one. You will need to sign in again.',
+        confirm: 'Sign out everywhere',
+        submitting: 'Signing out…',
+        successToast: (count) => `Signed out of ${count} active session(s)`,
+        failedToast: 'Failed to revoke all sessions',
+      },
+      policyCard: {
+        title: 'Administrator Security Policy',
+        description:
+          'Control organization-wide strong authentication requirements for administrator accounts.',
+        requireAdminStrongAuthLabel:
+          'Require MFA or passkey for administrators',
+        requireAdminStrongAuthHint:
+          'When enabled, administrators must enroll either TOTP or a WebAuthn passkey before accessing the Admin Console.',
+        selfLockoutHint:
+          'Enroll TOTP or register a passkey on your own account before enabling this policy.',
+        enabledToast: 'Administrator MFA/passkey enforcement enabled',
+        disabledToast: 'Administrator MFA/passkey enforcement disabled',
+        updateFailedToast: 'Failed to update security policy',
+        lastUpdatedPrefix: 'Last updated',
+        neverUpdated: 'Default (not modified yet)',
+      },
+      sso: {
+        googleLabel: 'Google',
+        githubLabel: 'GitHub',
+        continueWithGoogle: 'Continue with Google',
+        continueWithGitHub: 'Continue with GitHub',
+        connecting: 'Connecting…',
+        popupBlocked:
+          'Please allow popups for this site to continue with SSO.',
+        authFailed: 'Single sign-on could not be completed.',
+        adminCardTitle: 'Single Sign-On Providers',
+        adminCardDescription:
+          'Configure upstream OAuth 2.0 providers so users can sign in with Google or GitHub. Secrets are encrypted at rest with AES-256-GCM.',
+        callbackUrlLabel: 'Authorized redirect URI',
+        callbackUrlCopyLabel: 'Redirect URI',
+        enabledLabel: 'Enabled',
+        configuredLabel: 'Configured',
+        notConfiguredLabel: 'Needs credentials',
+        clientIdLabel: 'Client ID',
+        clientSecretLabel: 'Client secret',
+        secretConfiguredPlaceholder: 'Configured — enter a new value to rotate',
+        secretUnsetPlaceholder: 'Enter OAuth client secret',
+        secretSourceDb: 'Stored in database',
+        secretSourceEnv: 'From environment',
+        secretSourceNone: 'Not configured',
+        clearSecretButton: 'Clear saved secret',
+        allowedDomainsLabel: 'Allowed email domains',
+        allowedDomainsPlaceholder: 'example.com, corp.example',
+        allowedDomainsHint:
+          'Optional comma-separated list. Leave blank to allow any verified email.',
+        saveButton: 'Save changes',
+        savingButton: 'Saving…',
+        savedToast: (provider) => `${provider} SSO settings saved`,
+        saveFailedToast: 'Failed to save SSO provider settings',
+        connectedTitle: 'Connected accounts',
+        connectedDescription:
+          'Link Google or GitHub for one-click sign-in to your account.',
+        notConnected: 'Not connected',
+        connectButton: 'Connect',
+        disconnectButton: 'Disconnect',
+        connectedToast: (provider) => `${provider} account connected`,
+        disconnectedToast: (provider) => `${provider} account disconnected`,
+        disconnectFailedToast: 'Could not disconnect provider',
+        disconnectTitle: (provider) => `Disconnect ${provider}?`,
+        disconnectDescription:
+          'You will no longer be able to sign in with this external account until you connect it again.',
+        confirmDisconnect: 'Disconnect',
+        linkedSincePrefix: 'Linked',
+        lastUsedPrefix: 'Last used',
+      },
       enrollDialog: {
         step1Title: 'Enroll Authenticator App',
         step1Desc:
@@ -1253,6 +1726,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         syncedLabel: 'Synced',
         notSyncedLabel: 'Not synced',
         neverUsed: 'Never',
+        renameButton: 'Rename',
         removeButton: 'Remove',
         columns: {
           name: 'Label',
@@ -1274,6 +1748,16 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           registering: 'Waiting for device…',
           successToast: 'Passkey registered successfully',
           failedToast: 'Failed to register passkey',
+        },
+        renameDialog: {
+          title: 'Rename Passkey',
+          description:
+            'Update the display label for this registered passkey (1–80 characters).',
+          nameLabel: 'Passkey label',
+          submit: 'Save Label',
+          saving: 'Saving…',
+          successToast: 'Passkey label updated',
+          failedToast: 'Failed to rename passkey',
         },
         removeDialog: {
           title: 'Remove passkey?',
@@ -1399,6 +1883,13 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         denyButton: 'Deny',
         approving: 'Authorizing…',
         signInToAuthorize: 'Sign in to authorize this application',
+        continuingTitle: (clientName) => `Continuing to ${clientName}`,
+        continuingDesc: 'Redirecting you back with your authorization code…',
+        rememberNote:
+          'Your approval will be remembered until you revoke access or the app requests new permissions.',
+        newScopeTag: 'New',
+        expandedAccessNote:
+          'This application is requesting additional permissions beyond what you previously approved.',
       },
       oidcCallback: {
         title: 'OIDC PKCE Test Callback',
@@ -1411,6 +1902,188 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         tokenSummary: 'Token Grant Summary',
         revokeTestButton: 'Revoke Refresh/Access Token',
         revokedToast: 'Token revoked',
+      },
+      oidcLogout: {
+        title: 'Sign out of Momken Auth?',
+        description:
+          'Confirm signing out of your active identity session before continuing.',
+        clientDescription: (clientName) =>
+          `${clientName} requested to end your Momken Auth session.`,
+        invalidTitle: 'Invalid Logout Request',
+        invalidDesc:
+          'The id_token_hint or post_logout_redirect_uri parameter could not be validated.',
+        signedInAs: 'Currently signed in as',
+        returnTargetLabel: 'After signing out, return to',
+        confirmButton: 'Sign Out',
+        confirmingButton: 'Signing Out…',
+        staySignedInButton: 'Stay Signed In',
+        loggedOutTitle: 'You are signed out',
+        loggedOutDesc:
+          'Your Momken Auth browser session has been closed cleanly.',
+        noSessionTitle: 'No active session',
+        noSessionDesc: 'You are already signed out of Momken Auth.',
+        continueReturnButton: 'Continue to Application',
+        accountPortalButton: 'Account Portal',
+        failedToast: 'Unable to complete sign out',
+      },
+    },
+    mcp: {
+      stats: {
+        serverStatus: 'MCP Gateway',
+        runtimeHealth: 'Runtime',
+        enabledTools: 'Enabled Tools',
+        activeTokens: 'Active Tokens',
+        runtimeOnline: 'Online',
+        runtimeOffline: 'Unreachable',
+        runtimeTransportSub: 'Streamable HTTP · /mcp',
+        toolsSub: (total) => `${total} governed tools registered`,
+        tokensSub: (revoked) => `${revoked} revoked`,
+        enabledSub: 'Accepting agent tool & resource requests',
+        disabledSub: 'All MCP traffic blocked by policy',
+      },
+      settingsCard: {
+        title: 'Server Transport & Origin Policy',
+        description:
+          'Control gateway availability, anonymous discovery metadata, and allowlisted browser origins for Streamable HTTP clients.',
+        endpointLabel: 'Streamable HTTP Endpoint',
+        endpointCopyLabel: 'MCP Endpoint URL',
+        enabledLabel: 'Enable MCP Server',
+        enabledHint:
+          'Allows scoped MCP tokens and the apps/mcp runtime to execute tools and read identity resources.',
+        anonymousLabel: 'Allow Anonymous Tool Discovery',
+        anonymousHint:
+          'Permit unauthenticated tools/list discovery before Bearer authentication. Tool calls always require a valid token.',
+        originsLabel: 'Allowed Browser Origins (one HTTPS or localhost origin per line)',
+        originsPlaceholder: 'https://inspector.example.com',
+        originsHint: 'Wildcards are rejected. Requests without an Origin header (CLI/IDE clients) remain permitted.',
+        saveButton: 'Save Policy',
+        savingButton: 'Saving…',
+        savedToast: 'MCP server policy updated',
+        saveFailedToast: 'Failed to update MCP server policy',
+      },
+      connectCard: {
+        title: 'Client Connection Snippets',
+        description:
+          'Connect Claude Desktop, Cursor, or any MCP-compatible agent over Streamable HTTP or stdio.',
+        tabs: {
+          claude: 'Claude Desktop',
+          cursor: 'Cursor',
+          curl: 'cURL Ping',
+        },
+        copyLabel: 'MCP Client Config',
+      },
+      tokensCard: {
+        title: 'Scoped MCP Access Tokens',
+        description:
+          'SHA-256 hashed Bearer tokens authorizing AI agents and IDE integrations to query or administer Momken Auth.',
+        issueButton: 'Issue Token',
+        emptyTitle: 'No MCP access tokens issued',
+        emptyDescription:
+          'Issue a scoped Bearer token to authenticate Claude, Cursor, or automated agents against /mcp.',
+        columns: {
+          name: 'Token Name',
+          prefix: 'Prefix',
+          owner: 'Bound Principal',
+          scopes: 'Scopes',
+          lastUsed: 'Last Used',
+          status: 'Status',
+          action: 'Action',
+        },
+        neverUsed: 'Never',
+        revokedLabel: 'Revoked',
+        expiredLabel: 'Expired',
+        activeLabel: 'Active',
+        revokeButton: 'Revoke',
+        createDialog: {
+          title: 'Issue MCP Access Token',
+          description:
+            'Only administrators can hold mutating scopes (mcp:principals, mcp:clients, mcp:audit, mcp:admin). Raw secrets are shown once.',
+          nameLabel: 'Token label',
+          namePlaceholder: 'Claude Desktop Admin',
+          ownerLabel: 'Bound principal',
+          scopesLabel: 'Granted MCP scopes',
+          expiryLabel: 'Expiration',
+          expiryNever: 'No automatic expiration',
+          expiry7d: '7 days',
+          expiry30d: '30 days',
+          expiry90d: '90 days',
+          expiry365d: '1 year',
+          submit: 'Issue Token',
+          submitting: 'Issuing…',
+          scopeRequiredError: 'Select at least one MCP scope',
+          createdToast: 'MCP access token issued',
+          failedToast: 'Failed to issue MCP access token',
+        },
+        revealDialog: {
+          title: 'MCP Access Token Issued',
+          description:
+            'Copy this Bearer token now. It is stored as an irreversible SHA-256 digest and cannot be retrieved again.',
+          tokenLabel: 'Bearer Token (one-time reveal)',
+          copyLabel: 'MCP Bearer Token',
+        },
+        revokeDialog: {
+          title: 'Revoke MCP access token?',
+          description: (name) =>
+            `Revoking "${name}" immediately rejects all agent requests presenting this token.`,
+          confirm: 'Revoke Token',
+          revoking: 'Revoking…',
+          successToast: 'MCP access token revoked',
+          failedToast: 'Failed to revoke MCP access token',
+        },
+      },
+      toolsCard: {
+        title: 'Tool Governance Catalog',
+        description:
+          'Enable or disable individual MCP tools and enforce the minimum required scope.',
+        searchPlaceholder: 'Filter tools or scopes…',
+        columns: {
+          tool: 'Tool',
+          scope: 'Required Scope',
+          safety: 'Safety Profile',
+          status: 'Enabled',
+        },
+        readOnlyLabel: 'Read-only',
+        mutationLabel: 'Mutation',
+        destructiveLabel: 'Destructive mutation',
+        toggleToast: (name, enabled) =>
+          `${name} ${enabled ? 'enabled' : 'disabled'}`,
+        scopeToast: (name, scope) =>
+          `Updated ${name} required scope to ${scope}`,
+        updateFailedToast: 'Failed to update MCP tool policy',
+      },
+      testBench: {
+        title: 'Live Tool Execution Bench',
+        description:
+          'Execute any enabled MCP tool using your administrator session to verify live gateway responses and ledger recording.',
+        toolLabel: 'MCP tool',
+        argumentsLabel: 'JSON arguments',
+        runButton: 'Run Tool',
+        runningButton: 'Executing…',
+        invalidJsonError: 'Arguments must be a valid JSON object',
+        resultLabel: (durationMs) => `Response (${durationMs} ms)`,
+        failedToast: 'MCP tool test failed',
+      },
+      resourcesCard: {
+        title: 'Published MCP Resources',
+        description:
+          'Read-only URIs exposed via resources/list and resources/read for live security and OIDC posture inspection.',
+      },
+      invocationsCard: {
+        title: 'MCP Invocation Ledger',
+        description:
+          'Recent agent and operator tool executions recorded across Streamable HTTP, stdio, and the Admin Console.',
+        emptyTitle: 'No MCP tool invocations yet',
+        emptyDescription:
+          'Run a tool from the test bench or connect an external MCP client to populate this ledger.',
+        columns: {
+          occurred: 'Occurred',
+          tool: 'Tool',
+          caller: 'Token / Caller',
+          outcome: 'Outcome',
+          duration: 'Duration',
+        },
+        adminConsoleCaller: 'Admin Console test bench',
+        outcomeDenied: 'Denied',
       },
     },
   },
@@ -1496,6 +2169,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         description:
           'استعراض السجل غير القابل للتعديل لعمليات الدخول والمصادقة والإدارة.',
       },
+      mcp: {
+        label: 'خادم MCP',
+        description:
+          'إدارة خادم بروتوكول MCP المستقل ورموز الوصول المقيّدة وسياسات الأدوات وسجل استدعاءات الوكلاء.',
+      },
       security: {
         label: 'الحساب والمصادقة الثنائية',
         description:
@@ -1549,6 +2227,10 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       adminRoleRequiredTitle: 'مطلوب صلاحيات المسؤول',
       adminRoleRequiredBody: (identity, role) =>
         `أنت مسجل الدخول حاليًا بالحساب ${identity} (${role}). يمكن لحسابات المسؤولين فقط الوصول إلى لوحة التحكم.`,
+      strongAuthRequiredTitle: 'مطلوب تفعيل المصادقة الثنائية أو مفتاح مرور',
+      strongAuthRequiredBody:
+        'تفرض مؤسستك على حسابات المسؤولين تفعيل تطبيق المصادقة (TOTP) أو تسجيل مفتاح مرور (WebAuthn) قبل الوصول إلى لوحة التحكم.',
+      openAccountSecurityButton: 'الانتقال إلى أمان الحساب',
       signOutAndSwitch: 'تسجيل الخروج وتبديل الحساب',
       resetPasswordTitle: 'إعادة تعيين كلمة المرور',
       resetPasswordDescription:
@@ -1618,6 +2300,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         jwks: 'رابط مفاتيح JWKS',
         revocation: 'نقطة الإلغاء (Revocation)',
         introspection: 'نقطة فحص الرموز (Introspection)',
+        endSession: 'نقطة إنهاء الجلسة (End Session)',
       },
       readinessTitle: 'جاهزية التشغيل',
       readinessDesc: 'اتصال قاعدة البيانات وجاهزية مفاتيح التشفير.',
@@ -1716,6 +2399,15 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       resetMfaButton: 'إعادة ضبط المصادقة الثنائية',
       resetMfaConfirm: 'هل تريد حذف إعدادات TOTP ورموز الاسترداد لهذا المستخدم؟',
       resetMfaToast: 'تمت إعادة ضبط المصادقة الثنائية للحساب',
+      passkeysCountLabel: 'مفاتيح المرور المسجلة',
+      passkeysSectionLabel: 'مفاتيح المرور',
+      noPasskeysForPrincipal: 'لا توجد مفاتيح مرور مسجلة لهذا الحساب.',
+      revokePasskeyButton: 'إبطال',
+      revokePasskeyConfirmTitle: 'هل تريد إبطال مفتاح مرور المستخدم؟',
+      revokePasskeyConfirmDesc: (name) =>
+        `سيتم حذف "${name}" من هذا الحساب فورًا، ولن يتمكن المستخدم من تسجيل الدخول به بعد ذلك.`,
+      revokePasskeyConfirmButton: 'إبطال مفتاح المرور',
+      revokedPasskeyToast: 'تم إبطال مفتاح مرور الحساب',
       recentActivityLabel: 'أحدث أحداث الحساب',
       noRecentActivity: 'لا توجد أحداث مسجلة مؤخرًا لهذا الحساب.',
       actionFailedToast: 'فشل تنفيذ الإجراء الإداري',
@@ -1736,6 +2428,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         clientId: 'معرّف التطبيق (Client ID)',
         redirectUris: 'روابط إعادة التوجيه',
         allowedScopes: 'النطاقات المسموحة',
+        consentPolicy: 'الموافقة',
         enabled: 'التفعيل',
         edit: 'تعديل',
       },
@@ -1747,6 +2440,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         public: 'عام (PKCE S256)',
         confidential: 'سري (Client Secret)',
       },
+      consentPolicyLabels: {
+        always: 'السؤال دائمًا',
+        remember: 'تذكّر الموافقة',
+        first_party: 'طرف أول (تلقائي)',
+      },
       createDialog: {
         title: 'تسجيل تطبيق OAuth 2.0',
         description:
@@ -1754,6 +2452,9 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         nameLabel: 'اسم التطبيق',
         namePlaceholder: 'بوابة عملاء ممكن',
         typeLabel: 'نوع مصادقة التطبيق',
+        consentPolicyLabel: 'سياسة الموافقة',
+        consentPolicyHint:
+          'اختر ما إذا كان المستخدم سيشاهد شاشة الموافقة في كل مرة، أم مرة واحدة لكل مجموعة نطاقات، أم تخطيها للتطبيقات الموثوقة. يفرض prompt=consent العرض دائمًا.',
         redirectsLabel: 'روابط إعادة التوجيه المسموحة (رابط في كل سطر)',
         scopesLabel: 'النطاقات المسموحة',
         requiredScope: 'إلزامي',
@@ -1788,36 +2489,92 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       rotateSecretSuccess: 'تم تدوير سر التطبيق — انسخ السر الجديد الآن',
       rotateSecretFailed: 'تعذر تدوير سر التطبيق',
       testPkceButton: 'اختبار PKCE',
+      testM2mButton: 'اختبار M2M',
+      testLogoutButton: 'اختبار الخروج',
       qrButton: 'QR',
       qrDialogTitle: (name) => `رمز QR لتسجيل الدخول — ${name}`,
       qrDialogDesc:
         'امسح أو شارك رابط تفويض OIDC هذا لبدء تدفق PKCE لهذا التطبيق.',
       copyAuthorizeUrl: 'رابط التفويض',
+      grantTypesLabel: 'أنماط المنح المسموحة (OAuth 2.0)',
+      clientCredentialsConfidentialHint:
+        'حوّل نوع التطبيق إلى «سري» لتفعيل رموز M2M (client_credentials).',
+      postLogoutRedirectsLabel:
+        'روابط إعادة التوجيه بعد تسجيل الخروج (رابط في كل سطر)',
+      redirectsOptionalPlaceholder:
+        'اختياري عند تعطيل authorization_code',
+      m2mOnlyNoRedirects: 'M2M فقط (بدون روابط إعادة توجيه)',
+      customScopesLabel: 'نطاقات API مخصصة (مفصولة بمسافة أو فاصلة)',
+      customScopesHint:
+        'حروف وأرقام والرموز . _ : / - فقط (بحد أقصى 64 حرفًا لكل نطاق).',
+      invalidCustomScopeError: (scopes) =>
+        `صيغة نطاق مخصص غير صالحة: ${scopes}`,
+      scopeRequiredError: 'حدد نطاقًا مسموحًا واحدًا على الأقل',
+      grantTypeRequiredError: 'اختر نمط منح واحدًا على الأقل',
+      m2mBench: {
+        title: (name) => `منصة اختبار الرموز والخروج — ${name}`,
+        m2mTab: 'رموز M2M للخدمات',
+        logoutTab: 'خروج OIDC (End Session)',
+        secretLabel: 'سر التطبيق (Client Secret)',
+        secretPlaceholder: 'أدخل سر التطبيق السري',
+        secretRequiredError: 'أدخل سر التطبيق لإصدار رمز M2M',
+        scopeLabel: 'النطاقات المطلوبة',
+        scopeHint:
+          'اتركه فارغًا لطلب جميع النطاقات المسموحة غير المرتبطة بـ OIDC، أو حدد نطاقات مثل api:read.',
+        issueButton: 'إصدار رمز M2M',
+        issuingButton: 'جارٍ الإصدار…',
+        issuedToast: 'تم إصدار رمز الوصول M2M',
+        issueFailedToast: 'تعذر إصدار رمز M2M',
+        introspectButton: 'فحص الرمز (Introspect)',
+        introspectingButton: 'جارٍ الفحص…',
+        introspectFailedToast: 'تعذر فحص الرمز',
+        revokeButton: 'إلغاء الرمز',
+        revokingButton: 'جارٍ الإلغاء…',
+        revokedToast: 'تم إلغاء رمز M2M',
+        revokeFailedToast: 'تعذر إلغاء رمز M2M',
+        accessTokenLabel: 'رمز الوصول RS256',
+        decodedClaimsLabel: 'محتوى JWT المفكّك',
+        introspectResultLabel: 'نتيجة الفحص (Introspection)',
+        logoutDescription:
+          'معاينة أو تشغيل مسار تسجيل الخروج عبر OIDC (end_session_endpoint) لهذا التطبيق.',
+        postLogoutUriLabel: 'رابط العودة بعد الخروج (post_logout_redirect_uri)',
+        stateLabel: 'state (اختياري)',
+        idTokenHintLabel: 'id_token_hint (اختياري)',
+        logoutUrlLabel: 'رابط نقطة إنهاء الجلسة',
+        openLogoutPageButton: 'فتح شاشة تأكيد الخروج',
+      },
     },
     grants: {
       title: 'أذونات OAuth النشطة',
       description:
-        'استعراض عائلات رموز الوصول والتحديث الصادرة للتطبيقات وإلغاء الأذونات المخترقة.',
-      searchPlaceholder: 'ابحث باسم التطبيق أو المستخدم أو النطاق…',
+        'استعراض عائلات رموز التفويض ورموز M2M الصادرة للتطبيقات وإلغاء الأذونات النشطة.',
+      searchPlaceholder: 'ابحث بالتطبيق أو المستخدم أو النمط أو النطاق…',
       emptyTitle: 'لا توجد أذونات OAuth صادرة بعد',
       emptyDescription:
-        'تظهر الأذونات هنا عند إتمام المستخدمين تدفقات تسجيل الدخول عبر OAuth 2.0 / OIDC.',
+        'تظهر أذونات المستخدمين ورموز M2M هنا بمجرد إصدارها.',
       columns: {
         client: 'التطبيق',
-        principal: 'المستخدم',
+        principal: 'الجهة / المستخدم',
         scopes: 'النطاقات الممنوحة',
         status: 'الحالة',
         issued: 'تاريخ الإصدار',
         action: 'الإجراء',
       },
+      grantTypes: {
+        authorization_code: 'إذن مستخدم OIDC',
+        client_credentials: 'رمز خدمة M2M',
+      },
+      m2mServicePrincipal: 'تطبيق خدمة (M2M)',
+      expiredLabel: 'منتهي الصلاحية',
+      expiresPrefix: 'ينتهي في',
       revokedLabel: 'ملغى',
       revokeButton: 'إلغاء',
       revokeTitle: 'إلغاء إذن OAuth؟',
       revokeDesc: (clientName, identity) =>
-        `سيؤدي إلغاء هذا الإذن إلى إبطال جميع رموز الوصول والتحديث للحساب ${identity} على ${clientName} فورًا.`,
+        `سيؤدي إلغاء هذا الإذن إلى إبطال جميع الرموز المرتبطة بالجهة ${identity} على ${clientName} فورًا.`,
       revoking: 'جارٍ الإلغاء…',
       confirmRevoke: 'إلغاء الإذن',
-      revokedToast: 'تم إلغاء إذن OAuth وعائلة الرموز',
+      revokedToast: 'تم إلغاء إذن OAuth',
       revokeFailedToast: 'تعذر إلغاء إذن OAuth',
     },
     signingKeys: {
@@ -1931,6 +2688,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       sessionColumns: {
         sessionId: 'معرّف الجلسة',
         created: 'تاريخ الإنشاء',
+        lastActive: 'آخر نشاط',
         expires: 'تنتهي خلال',
         context: 'السياق',
         action: 'الإجراء',
@@ -1942,6 +2700,81 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       revokingSession: 'جارٍ الإبطال…',
       sessionRevokedToast: 'تم إبطال الجلسة',
       sessionRevokeFailed: 'تعذر إبطال الجلسة',
+      signOutAllButton: 'تسجيل الخروج من جميع الأجهزة',
+      signOutAllDialog: {
+        title: 'تسجيل الخروج من جميع الأجهزة؟',
+        description:
+          'سيؤدي هذا الإجراء إلى إبطال جميع جلسات المتصفح النشطة لحسابك فورًا بما في ذلك الجلسة الحالية، وستحتاج إلى تسجيل الدخول مرة أخرى.',
+        confirm: 'تسجيل الخروج من كل مكان',
+        submitting: 'جارٍ الخروج…',
+        successToast: (count) => `تم إنهاء ${count} جلسة نشطة`,
+        failedToast: 'تعذر إبطال جميع الجلسات',
+      },
+      policyCard: {
+        title: 'سياسة أمان المسؤولين',
+        description:
+          'التحكم في متطلبات المصادقة القوية على مستوى المؤسسة لحسابات المسؤولين.',
+        requireAdminStrongAuthLabel:
+          'فرض المصادقة الثنائية أو مفتاح المرور للمسؤولين',
+        requireAdminStrongAuthHint:
+          'عند التفعيل، يجب على المسؤولين تفعيل TOTP أو تسجيل مفتاح مرور WebAuthn قبل الوصول إلى لوحة التحكم.',
+        selfLockoutHint:
+          'فعّل TOTP أو سجّل مفتاح مرور على حسابك أولًا قبل تفعيل هذه السياسة.',
+        enabledToast: 'تم تفعيل فرض المصادقة القوية للمسؤولين',
+        disabledToast: 'تم تعطيل فرض المصادقة القوية للمسؤولين',
+        updateFailedToast: 'تعذر تحديث سياسة الأمان',
+        lastUpdatedPrefix: 'آخر تحديث',
+        neverUpdated: 'الإعداد الافتراضي (لم يتم تعديله)',
+      },
+      sso: {
+        googleLabel: 'Google',
+        githubLabel: 'GitHub',
+        continueWithGoogle: 'المتابعة باستخدام Google',
+        continueWithGitHub: 'المتابعة باستخدام GitHub',
+        connecting: 'جارٍ الاتصال…',
+        popupBlocked:
+          'يرجى السماح بالنوافذ المنبثقة لهذا الموقع لإكمال تسجيل الدخول الموحّد.',
+        authFailed: 'تعذر إكمال تسجيل الدخول الموحّد.',
+        adminCardTitle: 'مزوّدو تسجيل الدخول الموحّد (SSO)',
+        adminCardDescription:
+          'اضبط مزوّدي OAuth 2.0 الخارجيين للسماح بتسجيل الدخول عبر Google أو GitHub. يتم تشفير الأسرار باستخدام AES-256-GCM.',
+        callbackUrlLabel: 'رابط إعادة التوجيه المعتمد (Redirect URI)',
+        callbackUrlCopyLabel: 'رابط إعادة التوجيه',
+        enabledLabel: 'مفعّل',
+        configuredLabel: 'مهيّأ',
+        notConfiguredLabel: 'يحتاج بيانات اعتماد',
+        clientIdLabel: 'معرّف العميل (Client ID)',
+        clientSecretLabel: 'السر (Client Secret)',
+        secretConfiguredPlaceholder: 'محفوظ — أدخل قيمة جديدة للتدوير',
+        secretUnsetPlaceholder: 'أدخل سر OAuth',
+        secretSourceDb: 'محفوظ في قاعدة البيانات',
+        secretSourceEnv: 'من متغيرات البيئة',
+        secretSourceNone: 'غير مهيّأ',
+        clearSecretButton: 'مسح السر المحفوظ',
+        allowedDomainsLabel: 'نطاقات البريد المسموح بها',
+        allowedDomainsPlaceholder: 'example.com, corp.example',
+        allowedDomainsHint:
+          'قائمة اختيارية مفصولة بفواصل. اتركها فارغة للسماح بأي بريد موثّق.',
+        saveButton: 'حفظ التغييرات',
+        savingButton: 'جارٍ الحفظ…',
+        savedToast: (provider) => `تم حفظ إعدادات ${provider}`,
+        saveFailedToast: 'تعذر حفظ إعدادات مزوّد SSO',
+        connectedTitle: 'الحسابات المرتبطة',
+        connectedDescription:
+          'اربط حساب Google أو GitHub لتسجيل الدخول السريع إلى حسابك.',
+        notConnected: 'غير مرتبط',
+        connectButton: 'ربط',
+        disconnectButton: 'فصل الربط',
+        connectedToast: (provider) => `تم ربط حساب ${provider}`,
+        disconnectedToast: (provider) => `تم فصل حساب ${provider}`,
+        disconnectFailedToast: 'تعذر فصل الحساب المرتبط',
+        disconnectTitle: (provider) => `فصل حساب ${provider}؟`,
+        disconnectDescription:
+          'لن تتمكن من تسجيل الدخول باستخدام هذا الحساب الخارجي حتى تعيد ربطه مرة أخرى.',
+        confirmDisconnect: 'فصل الربط',
+        linkedSincePrefix: 'تاريخ الربط',
+        lastUsedPrefix: 'آخر استخدام',
+      },
       enrollDialog: {
         step1Title: 'ربط تطبيق المصادقة',
         step1Desc:
@@ -2005,6 +2838,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         syncedLabel: 'متزامن',
         notSyncedLabel: 'غير متزامن',
         neverUsed: 'لم يُستخدم بعد',
+        renameButton: 'إعادة تسمية',
         removeButton: 'إزالة',
         columns: {
           name: 'التسمية',
@@ -2026,6 +2860,16 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           registering: 'بانتظار استجابة الجهاز…',
           successToast: 'تم تسجيل مفتاح المرور بنجاح',
           failedToast: 'تعذر تسجيل مفتاح المرور',
+        },
+        renameDialog: {
+          title: 'إعادة تسمية مفتاح المرور',
+          description:
+            'حدّث التسمية الظاهرة لمفتاح المرور المسجل (من 1 إلى 80 حرفًا).',
+          nameLabel: 'اسم مفتاح المرور',
+          submit: 'حفظ الاسم',
+          saving: 'جارٍ الحفظ…',
+          successToast: 'تم تحديث اسم مفتاح المرور',
+          failedToast: 'تعذر إعادة تسمية مفتاح المرور',
         },
         removeDialog: {
           title: 'هل تريد إزالة مفتاح المرور؟',
@@ -2148,6 +2992,13 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         denyButton: 'رفض',
         approving: 'جارٍ التفويض…',
         signInToAuthorize: 'سجّل الدخول لتفويض هذا التطبيق',
+        continuingTitle: (clientName) => `جارٍ المتابعة إلى ${clientName}`,
+        continuingDesc: 'جارٍ إعادة توجيهك مع رمز التفويض…',
+        rememberNote:
+          'سيتم تذكّر موافقتك حتى تقوم بإلغاء الوصول أو يطلب التطبيق صلاحيات جديدة.',
+        newScopeTag: 'جديد',
+        expandedAccessNote:
+          'يطلب هذا التطبيق صلاحيات إضافية تتجاوز ما وافقت عليه سابقًا.',
       },
       oidcCallback: {
         title: 'معاينة استجابة OIDC PKCE',
@@ -2160,6 +3011,189 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         tokenSummary: 'ملخص الرموز الصادرة',
         revokeTestButton: 'إلغاء رمز الوصول / التحديث',
         revokedToast: 'تم إلغاء الرمز',
+      },
+      oidcLogout: {
+        title: 'هل تريد تسجيل الخروج من مصادقة ممكن؟',
+        description:
+          'أكّد إنهاء جلستك النشطة قبل المتابعة.',
+        clientDescription: (clientName) =>
+          `طلب تطبيق ${clientName} إنهاء جلسة مصادقة ممكن الخاصة بك.`,
+        invalidTitle: 'طلب تسجيل خروج غير صالح',
+        invalidDesc:
+          'تعذر التحقق من معامل id_token_hint أو post_logout_redirect_uri.',
+        signedInAs: 'مسجّل الدخول حاليًا باسم',
+        returnTargetLabel: 'بعد تسجيل الخروج، العودة إلى',
+        confirmButton: 'تسجيل الخروج',
+        confirmingButton: 'جارٍ تسجيل الخروج…',
+        staySignedInButton: 'البقاء مسجلًا',
+        loggedOutTitle: 'تم تسجيل خروجك',
+        loggedOutDesc:
+          'تم إغلاق جلسة المتصفح الخاصة بك في مصادقة ممكن بأمان.',
+        noSessionTitle: 'لا توجد جلسة نشطة',
+        noSessionDesc: 'أنت غير مسجّل الدخول حاليًا في مصادقة ممكن.',
+        continueReturnButton: 'المتابعة إلى التطبيق',
+        accountPortalButton: 'بوابة الحساب',
+        failedToast: 'تعذر إتمام تسجيل الخروج',
+      },
+    },
+    mcp: {
+      stats: {
+        serverStatus: 'بوابة MCP',
+        runtimeHealth: 'حالة الخادم',
+        enabledTools: 'الأدوات المفعّلة',
+        activeTokens: 'الرموز النشطة',
+        runtimeOnline: 'متصل',
+        runtimeOffline: 'غير متاح',
+        runtimeTransportSub: 'Streamable HTTP · /mcp',
+        toolsSub: (total) => `${total} أداة مسجّلة`,
+        tokensSub: (revoked) => `${revoked} ملغى`,
+        enabledSub: 'يستقبل طلبات الأدوات والموارد',
+        disabledSub: 'تم إيقاف جميع طلبات MCP وفق السياسة',
+      },
+      settingsCard: {
+        title: 'إعدادات النقل وسياسة النطاقات',
+        description:
+          'التحكم في توفر بوابة MCP والاكتشاف المجهول ونطاقات المتصفح المسموح بها لعملاء Streamable HTTP.',
+        endpointLabel: 'رابط Streamable HTTP',
+        endpointCopyLabel: 'رابط نقطة MCP',
+        enabledLabel: 'تفعيل خادم MCP',
+        enabledHint:
+          'يسمح لرموز MCP الصالحة وتطبيق apps/mcp بتنفيذ الأدوات وقراءة موارد الهوية.',
+        anonymousLabel: 'السماح بالاكتشاف المجهول للأدوات',
+        anonymousHint:
+          'السماح بعرض قائمة الأدوات عبر tools/list قبل إرسال رمز Bearer. يظل تنفيذ الأدوات مقيدًا برمز صالح.',
+        originsLabel: 'نطاقات المتصفح المسموح بها (نطاق HTTPS أو localhost في كل سطر)',
+        originsPlaceholder: 'https://inspector.example.com',
+        originsHint:
+          'الرموز الشاملة (*) ممنوعة. تظل عملاء سطر الأوامر وبرامج التطوير بدون ترويسة Origin مسموحة.',
+        saveButton: 'حفظ السياسة',
+        savingButton: 'جارٍ الحفظ…',
+        savedToast: 'تم تحديث سياسة خادم MCP',
+        saveFailedToast: 'تعذر تحديث سياسة خادم MCP',
+      },
+      connectCard: {
+        title: 'إعدادات اتصال العملاء',
+        description:
+          'اربط Claude Desktop أو Cursor أو أي وكيل متوافق مع MCP عبر Streamable HTTP أو stdio.',
+        tabs: {
+          claude: 'Claude Desktop',
+          cursor: 'Cursor',
+          curl: 'اختبار cURL',
+        },
+        copyLabel: 'إعداد عميل MCP',
+      },
+      tokensCard: {
+        title: 'رموز وصول MCP المقيّدة',
+        description:
+          'رموز Bearer مجزأة بخوارزمية SHA-256 لتفويض وكلاء الذكاء الاصطناعي وبيئات التطوير.',
+        issueButton: 'إصدار رمز',
+        emptyTitle: 'لم يتم إصدار رموز وصول MCP بعد',
+        emptyDescription:
+          'أصدر رمز Bearer مقيّد النطاقات لمصادقة Claude أو Cursor أو الوكلاء الآليين عبر /mcp.',
+        columns: {
+          name: 'اسم الرمز',
+          prefix: 'البادئة',
+          owner: 'الحساب المرتبط',
+          scopes: 'النطاقات',
+          lastUsed: 'آخر استخدام',
+          status: 'الحالة',
+          action: 'الإجراء',
+        },
+        neverUsed: 'لم يُستخدم',
+        revokedLabel: 'ملغى',
+        expiredLabel: 'منتهي',
+        activeLabel: 'نشط',
+        revokeButton: 'إلغاء',
+        createDialog: {
+          title: 'إصدار رمز وصول MCP',
+          description:
+            'تتطلب نطاقات التعديل (mcp:principals، mcp:clients، mcp:audit، mcp:admin) ربط الرمز بحساب مسؤول. يُعرض الرمز مرة واحدة فقط.',
+          nameLabel: 'تسمية الرمز',
+          namePlaceholder: 'Claude Desktop Admin',
+          ownerLabel: 'الحساب المرتبط',
+          scopesLabel: 'نطاقات MCP الممنوحة',
+          expiryLabel: 'مدة الصلاحية',
+          expiryNever: 'بدون انتهاء تلقائي',
+          expiry7d: '7 أيام',
+          expiry30d: '30 يومًا',
+          expiry90d: '90 يومًا',
+          expiry365d: 'سنة واحدة',
+          submit: 'إصدار الرمز',
+          submitting: 'جارٍ الإصدار…',
+          scopeRequiredError: 'اختر نطاق MCP واحدًا على الأقل',
+          createdToast: 'تم إصدار رمز وصول MCP',
+          failedToast: 'تعذر إصدار رمز وصول MCP',
+        },
+        revealDialog: {
+          title: 'تم إصدار رمز وصول MCP',
+          description:
+            'انسخ رمز Bearer الآن. يُحفظ في قاعدة البيانات كتجزئة SHA-256 ولا يمكن استرجاعه مرة أخرى.',
+          tokenLabel: 'رمز Bearer (يظهر مرة واحدة)',
+          copyLabel: 'رمز Bearer الخاص بـ MCP',
+        },
+        revokeDialog: {
+          title: 'إلغاء رمز وصول MCP؟',
+          description: (name) =>
+            `سيؤدي إلغاء "${name}" إلى رفض جميع طلبات الوكلاء التي تستخدم هذا الرمز فورًا.`,
+          confirm: 'إلغاء الرمز',
+          revoking: 'جارٍ الإلغاء…',
+          successToast: 'تم إلغاء رمز وصول MCP',
+          failedToast: 'تعذر إلغاء رمز وصول MCP',
+        },
+      },
+      toolsCard: {
+        title: 'سجل حوكمة الأدوات',
+        description:
+          'فعّل أو عطّل كل أداة MCP واضبط الحد الأدنى للنطاق المطلوب لتشغيلها.',
+        searchPlaceholder: 'تصفية الأدوات أو النطاقات…',
+        columns: {
+          tool: 'الأداة',
+          scope: 'النطاق المطلوب',
+          safety: 'ملف الأمان',
+          status: 'مفعّلة',
+        },
+        readOnlyLabel: 'للقراءة فقط',
+        mutationLabel: 'تعديل',
+        destructiveLabel: 'تعديل حساس',
+        toggleToast: (name, enabled) =>
+          `تم ${enabled ? 'تفعيل' : 'تعطيل'} ${name}`,
+        scopeToast: (name, scope) =>
+          `تم تحديث النطاق المطلوب للأداة ${name} إلى ${scope}`,
+        updateFailedToast: 'تعذر تحديث سياسة أداة MCP',
+      },
+      testBench: {
+        title: 'منصة اختبار الأدوات المباشرة',
+        description:
+          'نفّذ أي أداة MCP مفعّلة باستخدام جلستك الإدارية للتحقق من الاستجابة وتسجيل الحدث في السجل.',
+        toolLabel: 'أداة MCP',
+        argumentsLabel: 'معاملات JSON',
+        runButton: 'تشغيل الأداة',
+        runningButton: 'جارٍ التنفيذ…',
+        invalidJsonError: 'يجب أن تكون المعاملات كائن JSON صالحًا',
+        resultLabel: (durationMs) => `الاستجابة (${durationMs} مللي ثانية)`,
+        failedToast: 'فشل اختبار أداة MCP',
+      },
+      resourcesCard: {
+        title: 'موارد MCP المنشورة',
+        description:
+          'عناوين URI للقراءة فقط عبر resources/list و resources/read لاستعراض جاهزية الأمان و OIDC.',
+      },
+      invocationsCard: {
+        title: 'سجل استدعاءات MCP',
+        description:
+          'أحدث عمليات تنفيذ الأدوات عبر Streamable HTTP و stdio ومنصة اختبار لوحة التحكم.',
+        emptyTitle: 'لا توجد استدعاءات لأدوات MCP بعد',
+        emptyDescription:
+          'شغّل أداة من منصة الاختبار أو اربط عميل MCP خارجيًا لعرض سجل الاستدعاءات.',
+        columns: {
+          occurred: 'وقت التنفيذ',
+          tool: 'الأداة',
+          caller: 'الرمز / المُنفّذ',
+          outcome: 'النتيجة',
+          duration: 'المدة',
+        },
+        adminConsoleCaller: 'منصة اختبار لوحة التحكم',
+        outcomeDenied: 'مرفوض',
       },
     },
   },

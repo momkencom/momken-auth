@@ -508,6 +508,40 @@ describe('AuthService', () => {
     ]);
   });
 
+  it('exposes lastActivityAt on active sessions and strong-auth policy flags on profile', async () => {
+    await auth.register({
+      email: 'session-meta@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const session = await auth.login({
+      email: 'session-meta@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (session.kind !== 'session') throw new Error('Expected session');
+
+    const listed = await auth.listSessions(session.principalId, session.token);
+    expect(listed.sessions).toHaveLength(1);
+    expect(listed.sessions[0]?.current).toBe(true);
+    expect(listed.sessions[0]?.lastActivityAt).toBeInstanceOf(Date);
+
+    await database.query(
+      "UPDATE principals SET role = 'admin' WHERE id = ?",
+      [session.principalId],
+    );
+    await database.query(
+      "INSERT INTO security_policies (id, require_admin_strong_auth, updated_by_principal_id, updated_at) VALUES ('default', 1, ?, ?)",
+      [session.principalId, Date.now()],
+    );
+
+    const profile = await auth.getPrincipalProfile(session.principalId);
+    expect(profile.strongAuthRequired).toBe(true);
+    expect(profile.hasStrongAuth).toBe(false);
+  });
+
   it('resets a password once and revokes existing sessions', async () => {
     await auth.register({
       email: 'user@example.com',

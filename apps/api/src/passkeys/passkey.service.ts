@@ -2,6 +2,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -372,6 +373,43 @@ export class PasskeyService {
     }));
   }
 
+  async renameCredential(
+    principalId: string,
+    credentialId: string,
+    name: string,
+  ): Promise<{ renamed: true; credentialId: string; name: string }> {
+    const normalizedName = name.trim();
+    if (!normalizedName || normalizedName.length > 80) {
+      throw new UnprocessableEntityException(
+        'Passkey name must be between 1 and 80 characters',
+      );
+    }
+    const now = Date.now();
+    const renamed = await this.database.transaction(async (query) => {
+      const updated = await query(
+        'UPDATE passkey_credentials SET name = ? WHERE principal_id = ? AND credential_id = ?',
+        [normalizedName, principalId, credentialId],
+      );
+      if (updated.rowCount !== 1) return false;
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.passkey_renamed',
+          'success',
+          JSON.stringify({ credentialId, name: normalizedName }),
+          now,
+        ],
+      );
+      return true;
+    });
+    if (!renamed) {
+      throw new NotFoundException('Passkey not found');
+    }
+    return { renamed: true, credentialId, name: normalizedName };
+  }
+
   async removeCredential(
     principalId: string,
     credentialId: string,
@@ -397,6 +435,38 @@ export class PasskeyService {
     }
     const now = Date.now();
     const result = await this.database.transaction(async (query) => {
+      const policyRows = await query<{
+        require_admin_strong_auth: boolean | number;
+      }>(
+        "SELECT require_admin_strong_auth FROM security_policies WHERE id = 'default' LIMIT 1",
+      );
+      const policyEnforced = Boolean(
+        policyRows.rows[0]?.require_admin_strong_auth,
+      );
+      if (policyEnforced) {
+        const principalRows = await query<{ role: string }>(
+          'SELECT role FROM principals WHERE id = ? LIMIT 1',
+          [principalId],
+        );
+        if (principalRows.rows[0]?.role === 'admin') {
+          const [otherPasskeys, totpRows] = await Promise.all([
+            query<{ total: number }>(
+              'SELECT COUNT(*) AS total FROM passkey_credentials WHERE principal_id = ? AND credential_id <> ?',
+              [principalId, credentialId],
+            ),
+            query<{ id: string }>(
+              'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+              [principalId],
+            ),
+          ]);
+          const remainingPasskeys = Number(otherPasskeys.rows[0]?.total ?? 0);
+          if (remainingPasskeys === 0 && totpRows.rows.length === 0) {
+            throw new ConflictException(
+              'Cannot remove your last passkey while administrator MFA/passkey enforcement is enabled',
+            );
+          }
+        }
+      }
       const deleted = await query(
         'DELETE FROM passkey_credentials WHERE principal_id = ? AND credential_id = ?',
         [principalId, credentialId],

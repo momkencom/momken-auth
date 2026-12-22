@@ -93,7 +93,7 @@ All `/v1/admin/*` endpoints require an administrator session.
 - Signing keys: list, rotate, and revoke keys.
 - Audit: inspect security and administrative audit events.
 
-The first administrator can be created through the one-time bootstrap flow or seeded with `ADMIN_SEED_EMAIL` and `ADMIN_SEED_PASSWORD`. Remove bootstrap credentials from the environment after provisioning.
+The first administrator can be created through the one-time bootstrap flow or seeded with `ADMIN_SEED_EMAIL` and `ADMIN_SEED_PASSWORD`. Environment seeding is create-only: if the normalized email already belongs to a principal, startup does not change that principal's password, role, verification state, or status. Use the authenticated account-recovery or password-change flow for credential changes; do not use bootstrap environment variables to rotate an existing administrator. Remove bootstrap credentials from the environment after provisioning.
 
 ## Database and migrations
 

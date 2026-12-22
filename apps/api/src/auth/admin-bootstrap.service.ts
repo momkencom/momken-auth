@@ -48,12 +48,6 @@ export class AdminBootstrapService implements OnModuleInit {
     const now = Date.now();
 
     const seeded = await this.database.transaction(async (query) => {
-      const current = await query<{ principal_id: string }>(
-        'SELECT principal_id FROM email_addresses WHERE normalized_email = ? LIMIT 1',
-        [email],
-      );
-      if (current.rows[0]) return false;
-
       const principalId = randomUUID();
       await query(
         'INSERT INTO principals (id, subject, display_name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -67,10 +61,14 @@ export class AdminBootstrapService implements OnModuleInit {
           now,
         ],
       );
-      await query(
-        'INSERT INTO email_addresses (id, principal_id, email, normalized_email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      const emailCreated = await query(
+        'INSERT INTO email_addresses (id, principal_id, email, normalized_email, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (normalized_email) DO NOTHING',
         [randomUUID(), principalId, email, email, now, now],
       );
+      if (emailCreated.rowCount !== 1) {
+        await query('DELETE FROM principals WHERE id = ?', [principalId]);
+        return false;
+      }
       await query(
         'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
         [randomUUID(), principalId, 'password', passwordHash, now, now],

@@ -57,7 +57,7 @@ describe('Federation SSO API (e2e)', () => {
     app = moduleFixture.createNestApplication();
     app.use(cookieParser());
     // Browser-originated cookie mutations carry Origin; emulate that in E2E
-    // requests while unit tests cover explicit missing-Origin rejection.
+    // requests; explicit missing-Origin rejection remains covered by guard tests.
     app.use((request: Request, _response: Response, next: NextFunction) => {
       const method = request.method.toUpperCase();
       if (

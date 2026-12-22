@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { rmSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -45,8 +52,11 @@ describe('OAuthService refresh-token rotation', () => {
     const now = Date.now();
     const principalId = randomUUID();
     const familyId = randomUUID();
-    const rawRefreshToken = 'test-refresh-token-that-is-never-stored-in-plaintext';
-    const tokenHash = createHash('sha256').update(rawRefreshToken).digest('hex');
+    const rawRefreshToken =
+      'test-refresh-token-that-is-never-stored-in-plaintext';
+    const tokenHash = createHash('sha256')
+      .update(rawRefreshToken)
+      .digest('hex');
 
     await database.query(
       'INSERT INTO principals (id, subject, display_name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -62,7 +72,13 @@ describe('OAuthService refresh-token rotation', () => {
     );
     await database.query(
       'INSERT INTO oauth_token_families (id, client_id, principal_id, scope, revoked_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
-      [familyId, 'oauth-test-client', principalId, 'openid profile email offline_access', now],
+      [
+        familyId,
+        'oauth-test-client',
+        principalId,
+        'openid profile email offline_access',
+        now,
+      ],
     );
     await database.query(
       'INSERT INTO oauth_tokens (id, family_id, token_type, token_hash, expires_at, consumed_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
@@ -81,7 +97,9 @@ describe('OAuthService refresh-token rotation', () => {
         params: unknown[] = [],
       ): Promise<DatabaseQueryResult<Row>> => {
         const result = await originalQuery<Row>(sql, params);
-        if (sql.includes("WHERE t.token_hash = ? AND t.token_type = 'refresh'")) {
+        if (
+          sql.includes("WHERE t.token_hash = ? AND t.token_type = 'refresh'")
+        ) {
           refreshLookups += 1;
           if (refreshLookups === 2) releaseRefreshLookups();
           await bothRefreshLookups;
@@ -103,8 +121,12 @@ describe('OAuthService refresh-token rotation', () => {
       }),
     ]);
 
-    expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1);
-    expect(attempts.filter((attempt) => attempt.status === 'rejected')).toHaveLength(1);
+    expect(
+      attempts.filter((attempt) => attempt.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(
+      attempts.filter((attempt) => attempt.status === 'rejected'),
+    ).toHaveLength(1);
 
     const family = await database.query<{ revoked_at: number | null }>(
       'SELECT revoked_at FROM oauth_token_families WHERE id = ?',

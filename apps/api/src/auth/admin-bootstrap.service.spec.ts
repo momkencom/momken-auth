@@ -42,10 +42,12 @@ describe('AdminBootstrapService', () => {
     else process.env.ADMIN_SEED_PASSWORD = oldSeedPassword;
   });
 
-  it('seeds admin@momken.com with an env password and updates on rotation', async () => {
+  it('seeds once and never overwrites or elevates an existing identity', async () => {
     process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-1';
-    const first = await bootstrap.seedFromEnvironment();
-    expect(first).toEqual({ seeded: true, email: 'admin@momken.com' });
+    await expect(bootstrap.seedFromEnvironment()).resolves.toEqual({
+      seeded: true,
+      email: 'admin@momken.com',
+    });
 
     const session = await auth.login({
       email: 'admin@momken.com',
@@ -57,20 +59,46 @@ describe('AdminBootstrapService', () => {
       expect(verified.role).toBe('admin');
     }
 
+    await database.query(
+      "UPDATE principals SET role = 'member', status = 'active' WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      ['admin@momken.com'],
+    );
     process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-2';
-    await bootstrap.seedFromEnvironment();
-    await expect(
-      auth.login({
-        email: 'admin@momken.com',
-        password: 'random-seed-password-1',
-      }),
-    ).rejects.toThrow('Invalid email or password');
+
+    await expect(bootstrap.seedFromEnvironment()).resolves.toEqual({
+      seeded: false,
+      email: 'admin@momken.com',
+    });
+    const originalPasswordSession = await auth.login({
+      email: 'admin@momken.com',
+      password: 'random-seed-password-1',
+    });
+    expect(originalPasswordSession.kind).toBe('session');
+    if (originalPasswordSession.kind === 'session') {
+      const verified = await auth.authenticateSession(originalPasswordSession.token);
+      expect(verified.role).toBe('member');
+    }
     await expect(
       auth.login({
         email: 'admin@momken.com',
         password: 'random-seed-password-2',
       }),
-    ).resolves.toMatchObject({ kind: 'session' });
+    ).rejects.toThrow('Invalid email or password');
+
+    await database.query(
+      "UPDATE principals SET status = 'disabled' WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      ['admin@momken.com'],
+    );
+    process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-3';
+    await expect(bootstrap.seedFromEnvironment()).resolves.toEqual({
+      seeded: false,
+      email: 'admin@momken.com',
+    });
+    const principal = await database.query<{ role: string; status: string }>(
+      "SELECT role, status FROM principals WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      ['admin@momken.com'],
+    );
+    expect(principal.rows[0]).toEqual({ role: 'member', status: 'disabled' });
   });
 
   it('allows one-time first-run bootstrap when env password is unset and locks afterward', async () => {

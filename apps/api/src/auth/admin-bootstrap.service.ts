@@ -26,6 +26,14 @@ export class AdminBootstrapService implements OnModuleInit {
 
   async seedFromEnvironment(): Promise<{ seeded: boolean; email: string }> {
     const email = configuredAdminEmail();
+    const existing = await this.database.query<{ principal_id: string }>(
+      'SELECT principal_id FROM email_addresses WHERE normalized_email = ? LIMIT 1',
+      [email],
+    );
+    if (existing.rows[0]) {
+      return { seeded: false, email };
+    }
+
     const password = process.env.ADMIN_SEED_PASSWORD?.trim();
     if (!password) {
       return { seeded: false, email };
@@ -34,14 +42,6 @@ export class AdminBootstrapService implements OnModuleInit {
       throw new Error(
         'ADMIN_SEED_PASSWORD must be between 12 and 128 characters',
       );
-    }
-
-    const existing = await this.database.query<{ principal_id: string }>(
-      'SELECT principal_id FROM email_addresses WHERE normalized_email = ? LIMIT 1',
-      [email],
-    );
-    if (existing.rows[0]) {
-      return { seeded: false, email };
     }
 
     const passwordHash = await hash(password, ARGON2_OPTIONS);

@@ -19,13 +19,19 @@ import {
   UpdateClientDto,
   UpdatePrincipalRoleDto,
   UpdatePrincipalStatusDto,
+  UpdateSecurityPolicyDto,
 } from './admin.dto.js';
 import { AdminService } from './admin.service.js';
+import { UpdateFederationProviderDto } from '../federation/federation.dto.js';
+import { FederationService } from '../federation/federation.service.js';
 
 @Controller('admin')
 @UseGuards(AdminGuard)
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly federation: FederationService,
+  ) {}
 
   @Get('principals')
   listPrincipals(@Query('limit') limit?: string) {
@@ -105,6 +111,53 @@ export class AdminController {
     return this.admin.resetPrincipalMfa(
       request.principal!.principalId,
       principalId,
+    );
+  }
+
+  @Delete('principals/:principalId/passkeys/:credentialId')
+  revokePrincipalPasskey(
+    @Req() request: AuthenticatedRequest,
+    @Param('principalId') principalId: string,
+    @Param('credentialId') credentialId: string,
+  ) {
+    return this.admin.revokePrincipalPasskey(
+      request.principal!.principalId,
+      principalId,
+      credentialId,
+    );
+  }
+
+  @Get('security-policy')
+  getSecurityPolicy() {
+    return this.admin.getSecurityPolicy();
+  }
+
+  @Patch('security-policy')
+  updateSecurityPolicy(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: UpdateSecurityPolicyDto,
+  ) {
+    return this.admin.updateSecurityPolicy(
+      request.principal!.principalId,
+      body,
+    );
+  }
+
+  @Get('federation/providers')
+  listFederationProviders() {
+    return this.federation.listAdminProviders();
+  }
+
+  @Patch('federation/providers/:provider')
+  updateFederationProvider(
+    @Req() request: AuthenticatedRequest,
+    @Param('provider') provider: string,
+    @Body() body: UpdateFederationProviderDto,
+  ) {
+    return this.federation.updateAdminProvider(
+      request.principal!.principalId,
+      provider,
+      body,
     );
   }
 

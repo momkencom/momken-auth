@@ -37,7 +37,7 @@ export function QrCodeDisplay({
       margin: 2,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#0f172a',
+        dark: '#0d0d0d',
         light: '#ffffff',
       },
     });
@@ -66,7 +66,7 @@ export function QrCodeDisplay({
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <div className="rounded-xl border border-border bg-white p-3 shadow-xs">
+      <div className="rounded-2xl border border-border bg-white p-3">
         <canvas
           ref={canvasRef}
           aria-label={label ?? copyLabel}
@@ -99,7 +99,7 @@ export function QrCodeDisplay({
             onClick={handleCopy}
           >
             {copied ? (
-              <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Check className="size-3.5 text-brand-accent" />
             ) : (
               <Copy className="size-3.5" />
             )}

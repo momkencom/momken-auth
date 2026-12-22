@@ -121,12 +121,12 @@ export function AuditEventsView({
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-60">
-              <Search className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-1/2 start-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t.audit.searchPlaceholder}
-                className="ps-8"
+                className="rounded-full bg-surface-subtle ps-9"
               />
             </div>
             <Select
@@ -183,13 +183,13 @@ export function AuditEventsView({
 
         <CardContent className="px-5 pt-0">
           {loading && events.length === 0 ? (
-            <div className="space-y-2 border-t border-border pt-4">
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : filtered.length === 0 ? (
-            <div className="border-t border-border py-10 text-center">
+            <div className="border-t border-border/70 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
                 {t.audit.emptyTitle}
               </p>
@@ -198,9 +198,9 @@ export function AuditEventsView({
               </p>
             </div>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile cards */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {filtered.map((event) => (
                   <div key={event.id} className="space-y-2 py-3.5">
                     <div className="flex items-center justify-between gap-2">
@@ -210,8 +210,8 @@ export function AuditEventsView({
                             event.outcome === 'failure'
                               ? 'size-1.5 shrink-0 rounded-full bg-destructive'
                               : event.outcome === 'pending'
-                                ? 'size-1.5 shrink-0 rounded-full bg-amber-500'
-                                : 'size-1.5 shrink-0 rounded-full bg-emerald-500'
+                                ? 'size-1.5 shrink-0 rounded-full bg-muted-foreground/60'
+                                : 'size-1.5 shrink-0 rounded-full bg-brand-accent'
                           }
                         />
                         <span
@@ -280,8 +280,8 @@ export function AuditEventsView({
                                 event.outcome === 'failure'
                                   ? 'size-1.5 rounded-full bg-destructive'
                                   : event.outcome === 'pending'
-                                    ? 'size-1.5 rounded-full bg-amber-500'
-                                    : 'size-1.5 rounded-full bg-emerald-500'
+                                    ? 'size-1.5 rounded-full bg-muted-foreground/60'
+                                    : 'size-1.5 rounded-full bg-brand-accent'
                               }
                             />
                             <span>{renderOutcomeLabel(event.outcome)}</span>
@@ -343,7 +343,7 @@ export function AuditEventsView({
           </DialogHeader>
           {selectedEvent && (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-surface-subtle p-3.5 text-xs sm:grid-cols-2">
                 <div>
                   <div className="text-muted-foreground">
                     {t.audit.detailDialog.eventId}
@@ -373,7 +373,7 @@ export function AuditEventsView({
                 </div>
                 <pre
                   dir="ltr"
-                  className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/40 p-3 text-start font-mono text-xs text-foreground"
+                  className="max-h-64 overflow-auto rounded-xl border border-border bg-surface-subtle p-3.5 text-start font-mono text-xs text-foreground"
                 >
                   {JSON.stringify(selectedEvent.metadata, null, 2)}
                 </pre>

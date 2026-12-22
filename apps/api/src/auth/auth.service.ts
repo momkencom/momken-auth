@@ -728,11 +728,36 @@ export class AuthService {
     return { principalId: session.principal_id, role: session.role };
   }
 
+  async hasStrongAuthFactor(principalId: string): Promise<boolean> {
+    const [totpRows, passkeyRows] = await Promise.all([
+      this.database.query<{ id: string }>(
+        'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
+        [principalId],
+      ),
+      this.database.query<{ id: string }>(
+        'SELECT id FROM passkey_credentials WHERE principal_id = ? LIMIT 1',
+        [principalId],
+      ),
+    ]);
+    return totpRows.rows.length > 0 || passkeyRows.rows.length > 0;
+  }
+
+  async isAdminStrongAuthRequired(): Promise<boolean> {
+    const rows = await this.database.query<{
+      require_admin_strong_auth: boolean | number;
+    }>(
+      "SELECT require_admin_strong_auth FROM security_policies WHERE id = 'default' LIMIT 1",
+    );
+    return Boolean(rows.rows[0]?.require_admin_strong_auth);
+  }
+
   async getPrincipalProfile(principalId: string): Promise<{
     principalId: string;
     role: string;
     email: string | null;
     displayName: string | null;
+    strongAuthRequired: boolean;
+    hasStrongAuth: boolean;
   }> {
     const rows = await this.database.query<{
       id: string;
@@ -748,11 +773,17 @@ export class AuthService {
     );
     const record = rows.rows[0];
     if (!record) throw new UnauthorizedException('Invalid session');
+    const [policyRequired, hasStrongAuth] = await Promise.all([
+      this.isAdminStrongAuthRequired(),
+      this.hasStrongAuthFactor(principalId),
+    ]);
     return {
       principalId: record.id,
       role: record.role,
       email: record.email,
       displayName: record.display_name,
+      strongAuthRequired: record.role === 'admin' && policyRequired,
+      hasStrongAuth,
     };
   }
 
@@ -851,6 +882,7 @@ export class AuthService {
     sessions: Array<{
       id: string;
       createdAt: Date;
+      lastActivityAt: Date;
       expiresAt: Date;
       current: boolean;
     }>;
@@ -861,15 +893,17 @@ export class AuthService {
       id: string;
       token_hash: string;
       expires_at: number;
+      last_activity_at: number;
       created_at: number;
     }>(
-      'SELECT id, token_hash, expires_at, created_at FROM auth_sessions WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC',
+      'SELECT id, token_hash, expires_at, last_activity_at, created_at FROM auth_sessions WHERE principal_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC',
       [principalId, now],
     );
     return {
       sessions: rows.rows.map((row) => ({
         id: row.id,
         createdAt: new Date(row.created_at),
+        lastActivityAt: new Date(row.last_activity_at),
         expiresAt: new Date(row.expires_at),
         current: row.token_hash === currentHash,
       })),
@@ -981,6 +1015,28 @@ export class AuthService {
     }
 
     await this.database.transaction(async (query) => {
+      const policyRows = await query<{
+        require_admin_strong_auth: boolean | number;
+      }>(
+        "SELECT require_admin_strong_auth FROM security_policies WHERE id = 'default' LIMIT 1",
+      );
+      if (policyRows.rows[0]?.require_admin_strong_auth) {
+        const principalRows = await query<{ role: string }>(
+          'SELECT role FROM principals WHERE id = ? LIMIT 1',
+          [principalId],
+        );
+        if (principalRows.rows[0]?.role === 'admin') {
+          const passkeyRows = await query<{ id: string }>(
+            'SELECT id FROM passkey_credentials WHERE principal_id = ? LIMIT 1',
+            [principalId],
+          );
+          if (passkeyRows.rows.length === 0) {
+            throw new ConflictException(
+              'Cannot disable TOTP without a registered passkey while administrator MFA/passkey enforcement is enabled',
+            );
+          }
+        }
+      }
       if (input.recoveryCode) {
         const consumedCode = await query(
           'UPDATE mfa_recovery_codes SET consumed_at = ? WHERE principal_id = ? AND code_hash = ? AND consumed_at IS NULL',
@@ -1258,6 +1314,12 @@ export class AuthService {
   ): Promise<{ revoked: true }> {
     const now = Date.now();
     const updated = await this.database.transaction(async (query) => {
+      const familyRows = await query<{ client_id: string }>(
+        'SELECT client_id FROM oauth_token_families WHERE id = ? AND principal_id = ? AND revoked_at IS NULL LIMIT 1',
+        [familyId, principalId],
+      );
+      const family = familyRows.rows[0];
+      if (!family) return false;
       const result = await query(
         'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND principal_id = ? AND revoked_at IS NULL',
         [now, familyId, principalId],
@@ -1268,13 +1330,17 @@ export class AuthService {
         [now, familyId],
       );
       await query(
+        'UPDATE oauth_consents SET revoked_at = ?, updated_at = ? WHERE principal_id = ? AND client_id = ? AND revoked_at IS NULL',
+        [now, now, principalId, family.client_id],
+      );
+      await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
         [
           randomUUID(),
           principalId,
           'oauth.grant_revoked',
           'success',
-          JSON.stringify({ familyId }),
+          JSON.stringify({ familyId, clientId: family.client_id }),
           now,
         ],
       );

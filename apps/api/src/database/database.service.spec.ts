@@ -102,6 +102,22 @@ describe('DatabaseService', () => {
     }
   });
 
+  it('applies the security policies migration to a fresh SQLite database', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = './.tmp/momken-auth-security-policy-migration.sqlite';
+    const database = new DatabaseService();
+    await database.onModuleInit();
+    try {
+      await database.applySqliteMigrations();
+      const result = await database.query<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'security_policies'",
+      );
+      expect(result.rows).toHaveLength(1);
+    } finally {
+      await closeDatabase(database);
+    }
+  });
+
   it('keeps concurrent SQLite queries outside an open transaction', async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/momken-auth-transaction.sqlite';

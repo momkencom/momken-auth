@@ -6,6 +6,7 @@ import {
   Cloud,
   Fingerprint,
   Laptop,
+  Pencil,
   Plus,
   ShieldCheck,
   Trash2,
@@ -74,6 +75,11 @@ export function PasskeysCard({
   const [removePassword, setRemovePassword] = React.useState('');
   const [removeBusy, setRemoveBusy] = React.useState(false);
 
+  const [renameTarget, setRenameTarget] =
+    React.useState<PasskeyCredential | null>(null);
+  const [renameValue, setRenameValue] = React.useState('');
+  const [renameBusy, setRenameBusy] = React.useState(false);
+
   const [verifyBusy, setVerifyBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -120,6 +126,38 @@ export function PasskeysCard({
   function closeRemoveDialog() {
     setRemoveTarget(null);
     setRemovePassword('');
+  }
+
+  function openRenameDialog(credential: PasskeyCredential) {
+    setRenameTarget(credential);
+    setRenameValue(credential.name);
+  }
+
+  function closeRenameDialog() {
+    setRenameTarget(null);
+    setRenameValue('');
+  }
+
+  async function handleRename(event: React.FormEvent) {
+    event.preventDefault();
+    if (!renameTarget) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) return;
+    setRenameBusy(true);
+    try {
+      await api.renamePasskey(renameTarget.credentialId, trimmed);
+      closeRenameDialog();
+      toast.success(t.security.passkeys.renameDialog.successToast);
+      await onRefresh();
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.security.passkeys.renameDialog.failedToast,
+      );
+    } finally {
+      setRenameBusy(false);
+    }
   }
 
   async function handleRegister(event: React.FormEvent) {
@@ -242,8 +280,8 @@ export function PasskeysCard({
 
         <CardContent className="space-y-3 px-5 pt-0">
           {!supported && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2.5 text-xs text-foreground">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle px-3.5 py-3 text-xs text-foreground">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
               <span>{t.security.passkeys.unsupportedNotice}</span>
             </div>
           )}
@@ -263,9 +301,9 @@ export function PasskeysCard({
               </p>
             </div>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile cards */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {passkeys.map((passkey) => (
                   <div key={passkey.credentialId} className="space-y-2 py-3.5">
                     <div className="flex items-start justify-between gap-3">
@@ -304,16 +342,28 @@ export function PasskeysCard({
                           : t.security.passkeys.neverUsed}
                       </span>
                     </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="min-h-[40px] w-full text-destructive hover:text-destructive"
-                      onClick={() => openRemoveDialog(passkey)}
-                    >
-                      <Trash2 className="size-3.5" />
-                      <span>{t.security.passkeys.removeButton}</span>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-[40px] flex-1"
+                        onClick={() => openRenameDialog(passkey)}
+                      >
+                        <Pencil className="size-3.5" />
+                        <span>{t.security.passkeys.renameButton}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-[40px] flex-1 text-destructive hover:text-destructive"
+                        onClick={() => openRemoveDialog(passkey)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>{t.security.passkeys.removeButton}</span>
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -388,16 +438,28 @@ export function PasskeysCard({
                             : t.security.passkeys.neverUsed}
                         </TableCell>
                         <TableCell className="text-end">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            className="whitespace-nowrap shrink-0 text-destructive hover:text-destructive"
-                            onClick={() => openRemoveDialog(passkey)}
-                          >
-                            <Trash2 className="size-3.5" />
-                            <span>{t.security.passkeys.removeButton}</span>
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              className="whitespace-nowrap shrink-0"
+                              onClick={() => openRenameDialog(passkey)}
+                            >
+                              <Pencil className="size-3.5" />
+                              <span>{t.security.passkeys.renameButton}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              className="whitespace-nowrap shrink-0 text-destructive hover:text-destructive"
+                              onClick={() => openRemoveDialog(passkey)}
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span>{t.security.passkeys.removeButton}</span>
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -534,6 +596,57 @@ export function PasskeysCard({
                 {removeBusy
                   ? t.security.passkeys.removeDialog.removing
                   : t.security.passkeys.removeDialog.submit}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {/* Rename Passkey Dialog */}
+      <Dialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !renameBusy) closeRenameDialog();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleRename} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>
+                {t.security.passkeys.renameDialog.title}
+              </DialogTitle>
+              <DialogDescription>
+                {t.security.passkeys.renameDialog.description}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <Label htmlFor="passkey-rename-label">
+                {t.security.passkeys.renameDialog.nameLabel}
+              </Label>
+              <Input
+                id="passkey-rename-label"
+                required
+                minLength={1}
+                maxLength={80}
+                value={renameValue}
+                onChange={(event) => setRenameValue(event.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={renameBusy}
+                onClick={closeRenameDialog}
+              >
+                {t.common.cancel}
+              </Button>
+              <Button
+                type="submit"
+                disabled={renameBusy || renameValue.trim().length === 0}
+              >
+                {renameBusy
+                  ? t.security.passkeys.renameDialog.saving
+                  : t.security.passkeys.renameDialog.submit}
               </Button>
             </DialogFooter>
           </form>

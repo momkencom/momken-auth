@@ -136,7 +136,7 @@ function OAuthCallbackContent() {
       transition={{ duration: 0.18, ease: 'easeOut' }}
       className="w-full max-w-2xl space-y-4"
     >
-      <Card className="gap-4 py-6 shadow-none">
+      <Card className="gap-6 rounded-2xl py-8 shadow-none">
         <CardHeader className="px-6 pb-0">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <KeyRound className="size-3.5" />
@@ -170,7 +170,7 @@ function OAuthCallbackContent() {
             </div>
           ) : tokens ? (
             <div className="space-y-4 text-xs">
-              <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-emerald-700 dark:text-emerald-300">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-brand-accent/30 bg-brand-accent/8 px-3.5 py-2.5 text-brand-accent">
                 <div className="flex items-center gap-2 font-medium">
                   <CheckCircle2 className="size-4" />
                   <span>{t.pages.oidcCallback.tokenSummary}</span>
@@ -193,7 +193,7 @@ function OAuthCallbackContent() {
                   </div>
                   <pre
                     dir="ltr"
-                    className="max-h-56 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground"
+                    className="max-h-56 overflow-auto rounded-xl border border-border bg-surface-subtle p-3.5 font-mono text-[11px] text-foreground"
                   >
                     {JSON.stringify(idClaims, null, 2)}
                   </pre>
@@ -213,7 +213,7 @@ function OAuthCallbackContent() {
                   </div>
                   <pre
                     dir="ltr"
-                    className="max-h-56 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground"
+                    className="max-h-56 overflow-auto rounded-xl border border-border bg-surface-subtle p-3.5 font-mono text-[11px] text-foreground"
                   >
                     {JSON.stringify(userInfo, null, 2)}
                   </pre>
@@ -233,7 +233,7 @@ function OAuthCallbackContent() {
                 </Button>
                 <Link
                   href="/"
-                  className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                  className="inline-flex h-8 items-center rounded-full bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
                 >
                   {t.pages.backToConsole}
                 </Link>
@@ -251,9 +251,9 @@ export default function OAuthCallbackPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex h-14 items-center justify-between border-b border-border px-4 sm:px-6">
+      <header className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <ShieldCheck className="size-4" />
           </div>
           <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">

@@ -29,6 +29,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -41,12 +42,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CopyButton } from '@/components/console/copy-button';
 import { PasskeysCard } from '@/components/console/passkeys-card';
 import { QrCodeDisplay } from '@/components/console/qr-code-display';
+import { SsoProvidersCard } from '@/components/console/sso-providers-card';
 import { useI18n } from '@/components/console/i18n-provider';
 import {
   api,
   ApiError,
+  type AdminFederationProvidersResponse,
   type PasskeyCredential,
   type PrincipalProfile,
+  type SecurityPolicy,
   type SessionItem,
   type TotpEnrollResult,
   type TotpStatus,
@@ -59,7 +63,10 @@ interface SecurityViewProps {
   sessions: SessionItem[];
   totpStatus: TotpStatus | null;
   passkeys: PasskeyCredential[];
+  securityPolicy: SecurityPolicy | null;
+  federationConfig: AdminFederationProvidersResponse | null;
   onRefresh: () => Promise<void>;
+  onSignedOut: () => Promise<void>;
 }
 
 export function SecurityView({
@@ -68,11 +75,17 @@ export function SecurityView({
   sessions,
   totpStatus,
   passkeys,
+  securityPolicy,
+  federationConfig,
   onRefresh,
+  onSignedOut,
 }: SecurityViewProps) {
   const { locale, t } = useI18n();
 
   const [revokingId, setRevokingId] = React.useState<string | null>(null);
+  const [revokeAllOpen, setRevokeAllOpen] = React.useState(false);
+  const [revokingAll, setRevokingAll] = React.useState(false);
+  const [policyBusy, setPolicyBusy] = React.useState(false);
 
   // Enroll TOTP flow
   const [enrollOpen, setEnrollOpen] = React.useState(false);
@@ -118,6 +131,50 @@ export function SecurityView({
       setRevokingId(null);
     }
   }
+
+  async function handleRevokeAllSessions() {
+    setRevokingAll(true);
+    try {
+      const result = await api.revokeAllSessions();
+      setRevokeAllOpen(false);
+      toast.success(
+        t.security.signOutAllDialog.successToast(result.revokedCount),
+      );
+      await onSignedOut();
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.security.signOutAllDialog.failedToast,
+      );
+    } finally {
+      setRevokingAll(false);
+    }
+  }
+
+  async function handleToggleStrongAuthPolicy(checked: boolean) {
+    setPolicyBusy(true);
+    try {
+      await api.updateSecurityPolicy({ requireAdminStrongAuth: checked });
+      toast.success(
+        checked
+          ? t.security.policyCard.enabledToast
+          : t.security.policyCard.disabledToast,
+      );
+      await onRefresh();
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.security.policyCard.updateFailedToast,
+      );
+    } finally {
+      setPolicyBusy(false);
+    }
+  }
+
+  const hasOwnStrongAuth =
+    Boolean(totpStatus?.enabled) || passkeys.length > 0;
 
   function openEnrollDialog() {
     setEnrollPassword('');
@@ -223,7 +280,7 @@ export function SecurityView({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 px-5 pt-0">
-            <div className="divide-y divide-border border-t border-border text-xs">
+            <div className="divide-y divide-border/70 border-t border-border/70 text-xs">
               <div className="flex items-center justify-between gap-4 py-2.5">
                 <span className="text-muted-foreground">
                   {t.security.emailLabel}
@@ -327,7 +384,7 @@ export function SecurityView({
             {loading && !totpStatus ? (
               <Skeleton className="h-20 w-full" />
             ) : (
-              <div className="divide-y divide-border border-t border-border text-xs">
+              <div className="divide-y divide-border/70 border-t border-border/70 text-xs">
                 <div className="flex items-center justify-between gap-4 py-3">
                   <span className="text-muted-foreground">
                     {t.security.factorStatusLabel}
@@ -336,8 +393,8 @@ export function SecurityView({
                     <span
                       className={
                         totpStatus?.enabled
-                          ? 'size-1.5 rounded-full bg-emerald-500'
-                          : 'size-1.5 rounded-full bg-amber-500'
+                          ? 'size-1.5 rounded-full bg-brand-accent'
+                          : 'size-1.5 rounded-full bg-muted-foreground/50'
                       }
                     />
                     <span>
@@ -366,6 +423,58 @@ export function SecurityView({
         </Card>
       </div>
 
+      <Card className="gap-4 py-5 shadow-none">
+        <CardHeader className="px-5 pb-0">
+          <CardTitle className="font-heading text-base font-semibold">
+            {t.security.policyCard.title}
+          </CardTitle>
+          <CardDescription className="mt-0.5 text-xs">
+            {t.security.policyCard.description}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-5 pt-0">
+          <div className="space-y-3 border-t border-border/70 pt-4 text-xs">
+            <label className="flex cursor-pointer items-start justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-sm font-medium text-foreground">
+                  {t.security.policyCard.requireAdminStrongAuthLabel}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t.security.policyCard.requireAdminStrongAuthHint}
+                </p>
+                {!securityPolicy?.requireAdminStrongAuth &&
+                  !hasOwnStrongAuth && (
+                    <p className="text-xs text-muted-foreground">
+                      {t.security.policyCard.selfLockoutHint}
+                    </p>
+                  )}
+              </div>
+              <Switch
+                checked={Boolean(securityPolicy?.requireAdminStrongAuth)}
+                disabled={
+                  policyBusy ||
+                  (!securityPolicy?.requireAdminStrongAuth && !hasOwnStrongAuth)
+                }
+                onCheckedChange={(checked) =>
+                  void handleToggleStrongAuthPolicy(checked)
+                }
+              />
+            </label>
+            <div className="text-[11px] text-muted-foreground tabular-nums">
+              {securityPolicy?.updatedAt
+                ? `${t.security.policyCard.lastUpdatedPrefix}: ${formatTimestamp(securityPolicy.updatedAt, locale)}`
+                : t.security.policyCard.neverUpdated}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <SsoProvidersCard
+        loading={loading}
+        federationConfig={federationConfig}
+        onRefresh={onRefresh}
+      />
+
       <PasskeysCard
         loading={loading}
         passkeys={passkeys}
@@ -373,29 +482,43 @@ export function SecurityView({
       />
 
       <Card className="gap-4 py-5 shadow-none">
-        <CardHeader className="px-5 pb-0">
-          <CardTitle className="font-heading text-base font-semibold">
-            {t.security.sessionsTitle}
-          </CardTitle>
-          <CardDescription className="mt-0.5 text-xs">
-            {t.security.sessionsDescription}
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-3 px-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <CardTitle className="font-heading text-base font-semibold">
+              {t.security.sessionsTitle}
+            </CardTitle>
+            <CardDescription className="mt-0.5 text-xs">
+              {t.security.sessionsDescription}
+            </CardDescription>
+          </div>
+          {sessions.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[40px] whitespace-nowrap shrink-0 text-destructive hover:text-destructive"
+              onClick={() => setRevokeAllOpen(true)}
+            >
+              <LogOut className="size-3.5" />
+              <span>{t.security.signOutAllButton}</span>
+            </Button>
+          )}
         </CardHeader>
 
         <CardContent className="px-5 pt-0">
           {loading && sessions.length === 0 ? (
-            <div className="space-y-2 border-t border-border pt-4">
+            <div className="space-y-2 border-t border-border/70 pt-4">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
             </div>
           ) : sessions.length === 0 ? (
-            <p className="border-t border-border py-8 text-center text-sm text-muted-foreground">
+            <p className="border-t border-border/70 py-8 text-center text-sm text-muted-foreground">
               {t.security.noSessions}
             </p>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile cards */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {sessions.map((session) => (
                   <div key={session.id} className="space-y-2 py-3.5">
                     <div className="flex items-center justify-between gap-3">
@@ -409,7 +532,7 @@ export function SecurityView({
                         <span
                           className={
                             session.current
-                              ? 'size-1.5 rounded-full bg-emerald-500'
+                              ? 'size-1.5 rounded-full bg-brand-accent'
                               : 'size-1.5 rounded-full bg-muted-foreground/50'
                           }
                         />
@@ -423,6 +546,12 @@ export function SecurityView({
                     <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
                       <span>{formatTimestamp(session.createdAt, locale)}</span>
                       <span>{formatRelativeTime(session.expiresAt, locale)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+                      <span>{t.security.sessionColumns.lastActive}</span>
+                      <span>
+                        {formatRelativeTime(session.lastActivityAt, locale)}
+                      </span>
                     </div>
                     {!session.current && (
                       <Button
@@ -454,6 +583,9 @@ export function SecurityView({
                         {t.security.sessionColumns.sessionId}
                       </TableHead>
                       <TableHead>{t.security.sessionColumns.created}</TableHead>
+                      <TableHead>
+                        {t.security.sessionColumns.lastActive}
+                      </TableHead>
                       <TableHead>{t.security.sessionColumns.expires}</TableHead>
                       <TableHead>{t.security.sessionColumns.context}</TableHead>
                       <TableHead className="text-end">
@@ -474,6 +606,9 @@ export function SecurityView({
                           {formatTimestamp(session.createdAt, locale)}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground tabular-nums">
+                          {formatRelativeTime(session.lastActivityAt, locale)}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground tabular-nums">
                           {formatRelativeTime(session.expiresAt, locale)}
                         </TableCell>
                         <TableCell>
@@ -481,7 +616,7 @@ export function SecurityView({
                             <span
                               className={
                                 session.current
-                                  ? 'size-1.5 rounded-full bg-emerald-500'
+                                  ? 'size-1.5 rounded-full bg-brand-accent'
                                   : 'size-1.5 rounded-full bg-muted-foreground/50'
                               }
                             />
@@ -581,7 +716,7 @@ export function SecurityView({
               </DialogHeader>
 
               <div className="space-y-3">
-                <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/20 p-3">
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-surface-subtle p-3">
                   <QrCodeDisplay
                     value={enrollData.otpauthUrl}
                     size={168}
@@ -590,7 +725,7 @@ export function SecurityView({
                   />
                   <a
                     href={enrollData.otpauthUrl}
-                    className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-border bg-background px-4 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
                   >
                     {t.common.openInAuthenticator}
                   </a>
@@ -600,7 +735,7 @@ export function SecurityView({
                   <div className="text-xs font-medium text-muted-foreground">
                     {t.security.enrollDialog.secretLabel}
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2">
                     <code
                       dir="ltr"
                       className="truncate font-mono text-xs text-foreground"
@@ -618,7 +753,7 @@ export function SecurityView({
                   <div className="text-xs font-medium text-muted-foreground">
                     {t.security.enrollDialog.uriLabel}
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2">
                     <code
                       dir="ltr"
                       className="truncate font-mono text-xs text-muted-foreground"
@@ -746,11 +881,11 @@ export function SecurityView({
                   setDisableCode('');
                 }}
               >
-                <TabsList className="w-full">
-                  <TabsTrigger value="code">
+                <TabsList className="w-full rounded-full bg-surface-subtle p-1">
+                  <TabsTrigger value="code" className="rounded-full">
                     {t.auth.authenticatorTab}
                   </TabsTrigger>
-                  <TabsTrigger value="recovery">
+                  <TabsTrigger value="recovery" className="rounded-full">
                     {t.auth.recoveryCodeTab}
                   </TabsTrigger>
                 </TabsList>
@@ -827,12 +962,12 @@ export function SecurityView({
             <div className="space-y-3">
               <div
                 dir="ltr"
-                className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs tabular-nums"
+                className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-subtle p-3 font-mono text-xs tabular-nums"
               >
                 {recoveryCodes.map((code) => (
                   <div
                     key={code}
-                    className="rounded border border-border/60 bg-background px-2.5 py-1.5 text-center text-foreground"
+                    className="rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-center text-foreground"
                   >
                     {code}
                   </div>
@@ -852,6 +987,42 @@ export function SecurityView({
             <Button type="button" onClick={() => setRecoveryCodes(null)}>
               <KeyRound className="size-3.5" />
               <span>{t.security.recoveryRevealDialog.savedButton}</span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Sign Out of All Devices Dialog */}
+      <Dialog
+        open={revokeAllOpen}
+        onOpenChange={(open) => {
+          if (!open && !revokingAll) setRevokeAllOpen(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t.security.signOutAllDialog.title}</DialogTitle>
+            <DialogDescription>
+              {t.security.signOutAllDialog.description}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={revokingAll}
+              onClick={() => setRevokeAllOpen(false)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={revokingAll}
+              onClick={() => void handleRevokeAllSessions()}
+            >
+              {revokingAll
+                ? t.security.signOutAllDialog.submitting
+                : t.security.signOutAllDialog.confirm}
             </Button>
           </DialogFooter>
         </DialogContent>

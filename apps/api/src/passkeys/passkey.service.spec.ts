@@ -397,6 +397,84 @@ describe('PasskeyService', () => {
     );
   });
 
+  it('renames only the owning principal passkey, trims whitespace, and records an audit event', async () => {
+    const registration = await service.beginRegistration(
+      'principal-1',
+      'a-strong-test-password',
+    );
+    await service.finishRegistration(
+      'principal-1',
+      registration.challengeId,
+      registrationResponse('credential-1'),
+      'Phone',
+    );
+
+    await expect(
+      service.renameCredential('principal-1', 'credential-1', '   '),
+    ).rejects.toThrow('Passkey name must be between 1 and 80 characters');
+    await expect(
+      service.renameCredential('another-principal', 'credential-1', 'Hijacked'),
+    ).rejects.toThrow('Passkey not found');
+
+    await expect(
+      service.renameCredential('principal-1', 'credential-1', '  Work Laptop  '),
+    ).resolves.toEqual({
+      renamed: true,
+      credentialId: 'credential-1',
+      name: 'Work Laptop',
+    });
+
+    const listed = await service.listCredentials('principal-1');
+    expect(listed[0]?.name).toBe('Work Laptop');
+
+    const auditRows = await database.query<{ event_type: string }>(
+      "SELECT event_type FROM audit_events WHERE event_type = 'auth.passkey_renamed'",
+    );
+    expect(auditRows.rows).toHaveLength(1);
+  });
+
+  it('prevents an admin from removing their last passkey when enforcement policy is enabled and no TOTP is enrolled', async () => {
+    await database.query(
+      "UPDATE principals SET role = 'admin' WHERE id = 'principal-1'",
+    );
+    await database.query(
+      "INSERT INTO security_policies (id, require_admin_strong_auth, updated_by_principal_id, updated_at) VALUES ('default', 1, 'principal-1', ?)",
+      [Date.now()],
+    );
+
+    const registration = await service.beginRegistration(
+      'principal-1',
+      'a-strong-test-password',
+    );
+    await service.finishRegistration(
+      'principal-1',
+      registration.challengeId,
+      registrationResponse('credential-1'),
+      'Admin Key',
+    );
+
+    await expect(
+      service.removeCredential(
+        'principal-1',
+        'credential-1',
+        'a-strong-test-password',
+      ),
+    ).rejects.toThrow(
+      'Cannot remove your last passkey while administrator MFA/passkey enforcement is enabled',
+    );
+
+    await database.query(
+      "UPDATE security_policies SET require_admin_strong_auth = 0 WHERE id = 'default'",
+    );
+    await expect(
+      service.removeCredential(
+        'principal-1',
+        'credential-1',
+        'a-strong-test-password',
+      ),
+    ).resolves.toEqual({ removed: true });
+  });
+
   it('rejects invalid RP configuration before generating options', async () => {
     process.env.WEBAUTHN_ORIGIN = 'https://evil.example.net';
     await expect(

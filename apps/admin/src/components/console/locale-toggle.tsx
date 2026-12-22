@@ -11,12 +11,12 @@ export function LocaleToggle() {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="ghost"
       size="sm"
       onClick={toggleLocale}
       aria-label={t.common.switchLanguageAria}
       title={t.common.switchLanguageAria}
-      className="whitespace-nowrap shrink-0"
+      className="whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground"
     >
       <Languages className="size-3.5" />
       <span>{t.common.switchLanguageLabel}</span>

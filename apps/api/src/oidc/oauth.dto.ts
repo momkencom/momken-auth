@@ -39,18 +39,27 @@ export class AuthorizeDto {
   @IsString()
   @MaxLength(256)
   nonce?: string;
+
+  @IsOptional()
+  @IsIn(['consent', 'login', 'none'])
+  prompt?: 'consent' | 'login' | 'none';
 }
 
 export class AuthorizeContextQueryDto extends AuthorizeDto {}
 
+export type OAuthTokenGrantType =
+  | 'authorization_code'
+  | 'refresh_token'
+  | 'client_credentials';
+
 export class TokenExchangeDto {
   @IsOptional()
-  @IsIn(['authorization_code', 'refresh_token'])
-  grantType?: 'authorization_code' | 'refresh_token';
+  @IsIn(['authorization_code', 'refresh_token', 'client_credentials'])
+  grantType?: OAuthTokenGrantType;
 
   @IsOptional()
-  @IsIn(['authorization_code', 'refresh_token'])
-  grant_type?: 'authorization_code' | 'refresh_token';
+  @IsIn(['authorization_code', 'refresh_token', 'client_credentials'])
+  grant_type?: OAuthTokenGrantType;
 
   @IsOptional()
   @IsString()
@@ -108,12 +117,17 @@ export class TokenExchangeDto {
   @IsString()
   @MaxLength(256)
   refresh_token?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  scope?: string;
 }
 
 export class RevokeTokenDto {
   @IsString()
   @MinLength(16)
-  @MaxLength(256)
+  @MaxLength(4096)
   token!: string;
 
   @IsOptional()
@@ -144,7 +158,7 @@ export class RevokeTokenDto {
 export class IntrospectTokenDto {
   @IsString()
   @MinLength(16)
-  @MaxLength(256)
+  @MaxLength(4096)
   token!: string;
 
   @IsOptional()
@@ -170,4 +184,41 @@ export class IntrospectTokenDto {
   @IsString()
   @MaxLength(256)
   client_secret?: string;
+}
+
+export class LogoutRequestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  id_token_hint?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  idTokenHint?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  client_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  clientId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  post_logout_redirect_uri?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  postLogoutRedirectUri?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  state?: string;
 }

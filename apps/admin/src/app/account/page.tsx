@@ -46,6 +46,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ConnectedAccountsCard } from '@/components/console/connected-accounts-card';
 import { CopyButton } from '@/components/console/copy-button';
 import { InlineSignInForm } from '@/components/console/inline-sign-in-card';
 import { LocaleToggle } from '@/components/console/locale-toggle';
@@ -56,6 +57,7 @@ import { useI18n } from '@/components/console/i18n-provider';
 import {
   api,
   ApiError,
+  type LinkedIdentityItem,
   type PasskeyCredential,
   type PrincipalProfile,
   type SessionItem,
@@ -79,6 +81,9 @@ export default function AccountPortalPage() {
   const [sessions, setSessions] = React.useState<SessionItem[]>([]);
   const [totpStatus, setTotpStatus] = React.useState<TotpStatus | null>(null);
   const [passkeys, setPasskeys] = React.useState<PasskeyCredential[]>([]);
+  const [linkedIdentities, setLinkedIdentities] = React.useState<
+    LinkedIdentityItem[]
+  >([]);
   const [grants, setGrants] = React.useState<UserOAuthGrant[]>([]);
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -94,6 +99,8 @@ export default function AccountPortalPage() {
   const [revokingSessionId, setRevokingSessionId] = React.useState<
     string | null
   >(null);
+  const [revokeAllOpen, setRevokeAllOpen] = React.useState(false);
+  const [revokingAll, setRevokingAll] = React.useState(false);
   const [revokingGrantId, setRevokingGrantId] = React.useState<string | null>(
     null,
   );
@@ -134,16 +141,19 @@ export default function AccountPortalPage() {
       setProfile(me);
       setDisplayName(me.displayName ?? '');
 
-      const [sessionsRes, totpRes, passkeysRes, grantsRes] = await Promise.all([
-        api.listSessions(),
-        api.getTotpStatus(),
-        api.listPasskeys(),
-        api.listMyGrants(),
-      ]);
+      const [sessionsRes, totpRes, passkeysRes, grantsRes, identitiesRes] =
+        await Promise.all([
+          api.listSessions(),
+          api.getTotpStatus(),
+          api.listPasskeys(),
+          api.listMyGrants(),
+          api.listLinkedIdentities().catch(() => ({ identities: [] })),
+        ]);
       setSessions(sessionsRes.sessions);
       setTotpStatus(totpRes);
       setPasskeys(passkeysRes);
       setGrants(grantsRes.grants);
+      setLinkedIdentities(identitiesRes.identities);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setProfile(null);
@@ -234,6 +244,27 @@ export default function AccountPortalPage() {
       );
     } finally {
       setRevokingSessionId(null);
+    }
+  }
+
+  async function handleRevokeAllSessions() {
+    setRevokingAll(true);
+    try {
+      const result = await api.revokeAllSessions();
+      setRevokeAllOpen(false);
+      setProfile(null);
+      setSessions([]);
+      toast.success(
+        t.security.signOutAllDialog.successToast(result.revokedCount),
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.security.signOutAllDialog.failedToast,
+      );
+    } finally {
+      setRevokingAll(false);
     }
   }
 
@@ -349,12 +380,12 @@ export default function AccountPortalPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-xs sm:px-6">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border/50 bg-background/90 px-4 backdrop-blur-xs sm:px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <ShieldCheck className="size-4" />
           </div>
-          <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">
+          <span className="font-heading text-[15px] font-semibold tracking-tight whitespace-nowrap">
             {t.pages.account.title}
           </span>
         </div>
@@ -364,7 +395,7 @@ export default function AccountPortalPage() {
             <>
               <Link
                 href="/qr-approve"
-                className="hidden h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:inline-flex whitespace-nowrap"
+                className="hidden h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary sm:inline-flex whitespace-nowrap"
               >
                 <QrCode className="size-3.5" />
                 <span>{t.pages.account.qrApproveLink}</span>
@@ -372,7 +403,7 @@ export default function AccountPortalPage() {
               {profile.role === 'admin' && (
                 <Link
                   href="/"
-                  className="hidden h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted sm:inline-flex whitespace-nowrap"
+                  className="hidden h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary sm:inline-flex whitespace-nowrap"
                 >
                   <LayoutDashboard className="size-3.5" />
                   <span>{t.pages.account.adminConsoleLink}</span>
@@ -380,9 +411,9 @@ export default function AccountPortalPage() {
               )}
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="hidden sm:inline-flex whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground"
                 disabled={refreshing}
                 onClick={() => void loadAccount(true)}
               >
@@ -398,8 +429,9 @@ export default function AccountPortalPage() {
           {profile && (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
               aria-label={t.common.signOut}
               onClick={handleSignOut}
             >
@@ -411,46 +443,46 @@ export default function AccountPortalPage() {
 
       {checking ? (
         <main className="mx-auto flex w-full max-w-4xl flex-1 items-center justify-center px-4 py-10">
-          <Card className="w-full max-w-md py-6 shadow-none">
-            <CardContent className="space-y-3 px-6">
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </CardContent>
-          </Card>
+          <div className="w-full max-w-[380px] space-y-4">
+            <Skeleton className="mx-auto size-10 rounded-full" />
+            <Skeleton className="mx-auto h-7 w-48" />
+            <Skeleton className="h-11 w-full rounded-full" />
+            <Skeleton className="h-11 w-full rounded-full" />
+          </div>
         </main>
       ) : !profile ? (
         <main className="mx-auto flex w-full max-w-4xl flex-1 items-center justify-center px-4 py-10">
-          <Card className="w-full max-w-md gap-4 py-6 shadow-none">
-            <CardHeader className="px-6 pb-0">
-              <CardTitle className="font-heading text-xl font-semibold">
+          <div className="w-full max-w-[380px] space-y-7">
+            <div className="flex flex-col items-center text-center">
+              <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+                <ShieldCheck className="size-5" />
+              </div>
+              <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
                 {t.pages.account.title}
-              </CardTitle>
-              <CardDescription className="text-xs">
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 {t.pages.account.subtitle}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-6 pt-0">
-              <InlineSignInForm onAuthenticated={() => loadAccount(false)} />
-            </CardContent>
-          </Card>
+              </p>
+            </div>
+            <InlineSignInForm onAuthenticated={() => loadAccount(false)} />
+          </div>
         </main>
       ) : (
         <>
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-6 pb-24 sm:px-6 lg:pb-8">
             <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+                <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
                   {profile.displayName || profile.email || t.pages.account.title}
                 </h1>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {t.pages.account.subtitle}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 sm:hidden">
                 <Link
                   href="/qr-approve"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3.5 text-xs font-medium text-foreground hover:bg-secondary"
                 >
                   <QrCode className="size-3.5" />
                   <span>{t.pages.account.qrApproveLink}</span>
@@ -458,7 +490,7 @@ export default function AccountPortalPage() {
                 {profile.role === 'admin' && (
                   <Link
                     href="/"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-foreground hover:bg-muted"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3.5 text-xs font-medium text-foreground hover:bg-secondary"
                   >
                     <LayoutDashboard className="size-3.5" />
                     <span>{t.pages.account.adminConsoleLink}</span>
@@ -467,22 +499,25 @@ export default function AccountPortalPage() {
               </div>
             </div>
 
-            {/* Desktop Tab Switcher */}
-            <div className="mb-6 hidden gap-2 border-b border-border pb-3 lg:flex">
+            {/* Desktop Underline Tab Switcher */}
+            <div className="mb-8 hidden gap-6 border-b border-border/70 lg:flex">
               {navTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
                 return (
-                  <Button
+                  <button
                     key={tab.id}
                     type="button"
-                    variant={active ? 'default' : 'outline'}
-                    size="sm"
                     onClick={() => setActiveTab(tab.id)}
+                    className={
+                      active
+                        ? 'inline-flex items-center gap-2 border-b-2 border-foreground pb-3 text-sm font-medium whitespace-nowrap shrink-0 text-foreground transition-colors -mb-px'
+                        : 'inline-flex items-center gap-2 border-b-2 border-transparent pb-3 text-sm font-normal whitespace-nowrap shrink-0 text-muted-foreground transition-colors hover:text-foreground -mb-px'
+                    }
                   >
-                    <Icon className="size-3.5" />
+                    <Icon className="size-4" />
                     <span>{tab.label}</span>
-                  </Button>
+                  </button>
                 );
               })}
             </div>
@@ -509,7 +544,7 @@ export default function AccountPortalPage() {
                       <CardContent className="px-5 pt-0">
                         <form
                           onSubmit={handleUpdateProfile}
-                          className="space-y-4 border-t border-border pt-4"
+                          className="space-y-4 border-t border-border/70 pt-4"
                         >
                           <div className="space-y-1.5">
                             <Label>{t.security.emailLabel}</Label>
@@ -560,7 +595,7 @@ export default function AccountPortalPage() {
                       <CardContent className="px-5 pt-0">
                         <form
                           onSubmit={handleChangePassword}
-                          className="space-y-3 border-t border-border pt-4"
+                          className="space-y-3 border-t border-border/70 pt-4"
                         >
                           <div className="space-y-1.5">
                             <Label htmlFor="acct-cur-pw">
@@ -685,7 +720,7 @@ export default function AccountPortalPage() {
                         )}
                       </CardHeader>
                       <CardContent className="px-5 pt-0">
-                        <div className="divide-y divide-border border-t border-border text-xs">
+                        <div className="divide-y divide-border/70 border-t border-border/70 text-xs">
                           <div className="flex items-center justify-between gap-4 py-3">
                             <span className="text-muted-foreground">
                               {t.security.factorStatusLabel}
@@ -718,27 +753,46 @@ export default function AccountPortalPage() {
                       passkeys={passkeys}
                       onRefresh={() => loadAccount(true)}
                     />
+
+                    <ConnectedAccountsCard
+                      identities={linkedIdentities}
+                      onRefresh={() => loadAccount(true)}
+                    />
                   </div>
                 )}
 
                 {activeTab === 'sessions' && (
                   <Card className="gap-4 py-5 shadow-none">
-                    <CardHeader className="px-5 pb-0">
-                      <CardTitle className="font-heading text-base font-semibold">
-                        {t.security.sessionsTitle}
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        {t.security.sessionsDescription}
-                      </CardDescription>
+                    <CardHeader className="flex flex-col gap-3 px-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <CardTitle className="font-heading text-base font-semibold">
+                          {t.security.sessionsTitle}
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                          {t.security.sessionsDescription}
+                        </CardDescription>
+                      </div>
+                      {sessions.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-[40px] whitespace-nowrap shrink-0 text-destructive hover:text-destructive"
+                          onClick={() => setRevokeAllOpen(true)}
+                        >
+                          <LogOut className="size-3.5" />
+                          <span>{t.security.signOutAllButton}</span>
+                        </Button>
+                      )}
                     </CardHeader>
                     <CardContent className="px-5 pt-0">
                       {sessions.length === 0 ? (
-                        <p className="border-t border-border py-8 text-center text-sm text-muted-foreground">
+                        <p className="border-t border-border/70 py-8 text-center text-sm text-muted-foreground">
                           {t.security.noSessions}
                         </p>
                       ) : (
-                        <div className="border-t border-border pt-2">
-                          <div className="divide-y divide-border md:hidden">
+                        <div className="border-t border-border/70 pt-2">
+                          <div className="divide-y divide-border/70 md:hidden">
                             {sessions.map((session) => (
                               <div key={session.id} className="space-y-2 py-3.5">
                                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -761,6 +815,17 @@ export default function AccountPortalPage() {
                                   <span>
                                     {formatRelativeTime(
                                       session.expiresAt,
+                                      locale,
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                                  <span>
+                                    {t.security.sessionColumns.lastActive}
+                                  </span>
+                                  <span>
+                                    {formatRelativeTime(
+                                      session.lastActivityAt,
                                       locale,
                                     )}
                                   </span>
@@ -794,6 +859,9 @@ export default function AccountPortalPage() {
                                     {t.security.sessionColumns.created}
                                   </TableHead>
                                   <TableHead>
+                                    {t.security.sessionColumns.lastActive}
+                                  </TableHead>
+                                  <TableHead>
                                     {t.security.sessionColumns.expires}
                                   </TableHead>
                                   <TableHead>
@@ -816,6 +884,12 @@ export default function AccountPortalPage() {
                                     <TableCell className="text-xs text-muted-foreground tabular-nums">
                                       {formatTimestamp(
                                         session.createdAt,
+                                        locale,
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="text-xs text-muted-foreground tabular-nums">
+                                      {formatRelativeTime(
+                                        session.lastActivityAt,
                                         locale,
                                       )}
                                     </TableCell>
@@ -875,11 +949,11 @@ export default function AccountPortalPage() {
                     </CardHeader>
                     <CardContent className="px-5 pt-0">
                       {grants.length === 0 ? (
-                        <p className="border-t border-border py-8 text-center text-sm text-muted-foreground">
+                        <p className="border-t border-border/70 py-8 text-center text-sm text-muted-foreground">
                           {t.pages.account.noAppsConnected}
                         </p>
                       ) : (
-                        <div className="divide-y divide-border border-t border-border">
+                        <div className="divide-y divide-border/70 border-t border-border/70">
                           {grants.map((grant) => (
                             <div
                               key={grant.id}
@@ -936,7 +1010,7 @@ export default function AccountPortalPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={
                     active
-                      ? 'flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold whitespace-nowrap shrink-0 text-primary'
+                      ? 'flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold whitespace-nowrap shrink-0 text-foreground'
                       : 'flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium whitespace-nowrap shrink-0 text-muted-foreground hover:text-foreground'
                   }
                 >
@@ -1001,7 +1075,7 @@ export default function AccountPortalPage() {
                       {t.security.enrollDialog.step2Desc}
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-muted/20 p-3">
+                  <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-surface-subtle p-3">
                     <QrCodeDisplay
                       value={enrollData.otpauthUrl}
                       size={168}
@@ -1009,12 +1083,12 @@ export default function AccountPortalPage() {
                     />
                     <a
                       href={enrollData.otpauthUrl}
-                      className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-muted"
+                      className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-border bg-background px-4 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
                     >
                       {t.common.openInAuthenticator}
                     </a>
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-3.5 py-2">
                     <code
                       dir="ltr"
                       className="truncate font-mono text-xs text-foreground"
@@ -1140,11 +1214,11 @@ export default function AccountPortalPage() {
                       setDisableCode('');
                     }}
                   >
-                    <TabsList className="w-full">
-                      <TabsTrigger value="code">
+                    <TabsList className="w-full rounded-full bg-surface-subtle p-1">
+                      <TabsTrigger value="code" className="rounded-full">
                         {t.auth.authenticatorTab}
                       </TabsTrigger>
-                      <TabsTrigger value="recovery">
+                      <TabsTrigger value="recovery" className="rounded-full">
                         {t.auth.recoveryCodeTab}
                       </TabsTrigger>
                     </TabsList>
@@ -1219,12 +1293,12 @@ export default function AccountPortalPage() {
                 <div className="space-y-3">
                   <div
                     dir="ltr"
-                    className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-3 font-mono text-xs tabular-nums"
+                    className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-surface-subtle p-3 font-mono text-xs tabular-nums"
                   >
                     {recoveryCodes.map((code) => (
                       <div
                         key={code}
-                        className="rounded border border-border/60 bg-background px-2.5 py-1.5 text-center"
+                        className="rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-center"
                       >
                         {code}
                       </div>
@@ -1243,6 +1317,43 @@ export default function AccountPortalPage() {
                 <Button type="button" onClick={() => setRecoveryCodes(null)}>
                   <KeyRound className="size-3.5" />
                   <span>{t.security.recoveryRevealDialog.savedButton}</span>
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* Sign Out of All Devices Dialog */}
+          <Dialog
+            open={revokeAllOpen}
+            onOpenChange={(open) => {
+              if (!open && !revokingAll) setRevokeAllOpen(false);
+            }}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{t.security.signOutAllDialog.title}</DialogTitle>
+                <DialogDescription>
+                  {t.security.signOutAllDialog.description}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={revokingAll}
+                  onClick={() => setRevokeAllOpen(false)}
+                >
+                  {t.common.cancel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={revokingAll}
+                  onClick={() => void handleRevokeAllSessions()}
+                >
+                  {revokingAll
+                    ? t.security.signOutAllDialog.submitting
+                    : t.security.signOutAllDialog.confirm}
                 </Button>
               </DialogFooter>
             </DialogContent>

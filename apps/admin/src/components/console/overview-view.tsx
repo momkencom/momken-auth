@@ -39,6 +39,7 @@ export type ConsoleSection =
   | 'clients'
   | 'grants'
   | 'signing-keys'
+  | 'mcp'
   | 'audit'
   | 'security';
 
@@ -99,106 +100,106 @@ export function OverviewView({
               },
             ]
           : []),
+        ...(discovery.end_session_endpoint
+          ? [
+              {
+                label: t.overview.endpointLabels.endSession,
+                value: discovery.end_session_endpoint,
+              },
+            ]
+          : []),
       ]
     : [];
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="gap-3 py-4 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pb-0">
-            <CardDescription className="text-xs font-medium">
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border/80 bg-border/80 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="bg-card px-5 py-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
               {t.overview.principalsCard}
-            </CardDescription>
-            <Users className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="px-5 pt-0">
-            {loading ? (
-              <Skeleton className="h-8 w-20" />
-            ) : (
-              <div className="font-heading text-2xl font-semibold tabular-nums">
-                {principals.length}
-              </div>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {t.overview.principalsSub(activePrincipals, suspendedPrincipals)}
-            </p>
-          </CardContent>
-        </Card>
+            </span>
+            <Users className="size-4 text-muted-foreground/80" />
+          </div>
+          {loading ? (
+            <Skeleton className="mt-3 h-8 w-20" />
+          ) : (
+            <div className="mt-2 font-heading text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {principals.length}
+            </div>
+          )}
+          <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+            {t.overview.principalsSub(activePrincipals, suspendedPrincipals)}
+          </p>
+        </div>
 
-        <Card className="gap-3 py-4 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pb-0">
-            <CardDescription className="text-xs font-medium">
+        <div className="bg-card px-5 py-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
               {t.overview.clientsCard}
-            </CardDescription>
-            <ShieldCheck className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="px-5 pt-0">
-            {loading ? (
-              <Skeleton className="h-8 w-20" />
-            ) : (
-              <div className="font-heading text-2xl font-semibold tabular-nums">
-                {clients.length}
-              </div>
+            </span>
+            <ShieldCheck className="size-4 text-muted-foreground/80" />
+          </div>
+          {loading ? (
+            <Skeleton className="mt-3 h-8 w-20" />
+          ) : (
+            <div className="mt-2 font-heading text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {clients.length}
+            </div>
+          )}
+          <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+            {t.overview.clientsSub(
+              enabledClients,
+              clients.length - enabledClients,
             )}
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {t.overview.clientsSub(
-                enabledClients,
-                clients.length - enabledClients,
-              )}
-            </p>
-          </CardContent>
-        </Card>
+          </p>
+        </div>
 
-        <Card className="gap-3 py-4 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pb-0">
-            <CardDescription className="text-xs font-medium">
+        <div className="bg-card px-5 py-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
               {t.overview.signingKeysCard}
-            </CardDescription>
-            <KeyRound className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="px-5 pt-0">
-            {loading ? (
-              <Skeleton className="h-8 w-24" />
-            ) : (
-              <div className="font-heading text-2xl font-semibold tabular-nums">
-                {signingKeys.length}
-              </div>
-            )}
-            <p className="mt-1 truncate font-mono text-xs text-muted-foreground tabular-nums">
-              {activeSigningKey
-                ? t.overview.activeKid(truncateId(activeSigningKey.kid, 10, 4))
-                : t.overview.noActiveSigningKey}
-            </p>
-          </CardContent>
-        </Card>
+            </span>
+            <KeyRound className="size-4 text-muted-foreground/80" />
+          </div>
+          {loading ? (
+            <Skeleton className="mt-3 h-8 w-24" />
+          ) : (
+            <div className="mt-2 font-heading text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {signingKeys.length}
+            </div>
+          )}
+          <p className="mt-1.5 truncate font-mono text-xs text-muted-foreground tabular-nums">
+            {activeSigningKey
+              ? t.overview.activeKid(truncateId(activeSigningKey.kid, 10, 4))
+              : t.overview.noActiveSigningKey}
+          </p>
+        </div>
 
-        <Card className="gap-3 py-4 shadow-none">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 px-5 pb-0">
-            <CardDescription className="text-xs font-medium">
+        <div className="bg-card px-5 py-5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
               {t.overview.auditEventsCard}
-            </CardDescription>
-            <ScrollText className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="px-5 pt-0">
-            {loading ? (
-              <Skeleton className="h-8 w-20" />
-            ) : (
-              <div className="font-heading text-2xl font-semibold tabular-nums">
-                {auditEvents.length}
-              </div>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {t.overview.auditSub(failedEvents)}
-            </p>
-          </CardContent>
-        </Card>
+            </span>
+            <ScrollText className="size-4 text-muted-foreground/80" />
+          </div>
+          {loading ? (
+            <Skeleton className="mt-3 h-8 w-20" />
+          ) : (
+            <div className="mt-2 font-heading text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {auditEvents.length}
+            </div>
+          )}
+          <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+            {t.overview.auditSub(failedEvents)}
+          </p>
+        </div>
       </div>
 
       {readiness && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-surface-subtle/60 px-4 py-3 text-xs">
           <div className="flex items-center gap-2 font-medium text-foreground">
-            <span className="size-1.5 rounded-full bg-emerald-500" />
+            <span className="size-1.5 rounded-full bg-brand-accent" />
             <span>{t.overview.readinessTitle}</span>
             <span className="text-muted-foreground">·</span>
             <span className="text-muted-foreground">
@@ -255,7 +256,7 @@ export function OverviewView({
                 {t.overview.discoveryUnavailable}
               </p>
             ) : (
-              <div className="divide-y divide-border border-t border-border">
+              <div className="divide-y divide-border/70 border-t border-border/70">
                 {endpoints.map((endpoint) => (
                   <div
                     key={endpoint.label}
@@ -313,7 +314,7 @@ export function OverviewView({
                 {t.overview.noAuditEvents}
               </p>
             ) : (
-              <div className="divide-y divide-border border-t border-border">
+              <div className="divide-y divide-border/70 border-t border-border/70">
                 {auditEvents.slice(0, 7).map((event) => {
                   const outcomeLabel =
                     event.outcome === 'failure'
@@ -333,8 +334,8 @@ export function OverviewView({
                               event.outcome === 'failure'
                                 ? 'size-1.5 shrink-0 rounded-full bg-destructive'
                                 : event.outcome === 'pending'
-                                  ? 'size-1.5 shrink-0 rounded-full bg-amber-500'
-                                  : 'size-1.5 shrink-0 rounded-full bg-emerald-500'
+                                  ? 'size-1.5 shrink-0 rounded-full bg-muted-foreground/60'
+                                  : 'size-1.5 shrink-0 rounded-full bg-brand-accent'
                             }
                           />
                           <span

@@ -26,6 +26,7 @@ import {
   PasskeyAuthenticationFinishDto,
   PasskeyRegistrationFinishDto,
   PasskeyRegistrationOptionsDto,
+  PasskeyRenameDto,
   PasskeyRevokeDto,
 } from '../passkeys/passkey.dto.js';
 import {
@@ -218,6 +219,17 @@ export class AuthController {
   async listPasskeys(@Req() request: Request) {
     const { principalId } = await this.requireSession(request);
     return this.passkeys.listCredentials(principalId);
+  }
+
+  @Patch('passkeys/:credentialId')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  async renamePasskey(
+    @Req() request: Request,
+    @Param('credentialId') credentialId: string,
+    @Body() body: PasskeyRenameDto,
+  ) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.renameCredential(principalId, credentialId, body.name);
   }
 
   @Post('passkeys/:credentialId/revoke')

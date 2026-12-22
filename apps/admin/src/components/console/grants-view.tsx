@@ -53,6 +53,7 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
       (grant) =>
         grant.clientName.toLowerCase().includes(q) ||
         grant.clientId.toLowerCase().includes(q) ||
+        grant.grantType.toLowerCase().includes(q) ||
         (grant.principalEmail?.toLowerCase().includes(q) ?? false) ||
         (grant.principalDisplayName?.toLowerCase().includes(q) ?? false) ||
         grant.scope.toLowerCase().includes(q),
@@ -78,6 +79,26 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
     }
   }
 
+  function resolveSubjectLabel(grant: AdminOAuthGrant): string {
+    if (grant.grantType === 'client_credentials') {
+      return t.grants.m2mServicePrincipal;
+    }
+    return grant.principalEmail ?? grant.principalId ?? t.grants.m2mServicePrincipal;
+  }
+
+  function resolveGrantStatus(grant: AdminOAuthGrant): {
+    isActive: boolean;
+    label: string;
+  } {
+    if (grant.revokedAt !== null) {
+      return { isActive: false, label: t.grants.revokedLabel };
+    }
+    if (grant.expiresAt && new Date(grant.expiresAt).getTime() <= Date.now()) {
+      return { isActive: false, label: t.grants.expiredLabel };
+    }
+    return { isActive: true, label: t.common.active };
+  }
+
   return (
     <div className="space-y-6">
       <Card className="gap-4 py-5 shadow-none">
@@ -96,7 +117,7 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t.grants.searchPlaceholder}
-              className="ps-8"
+              className="rounded-full ps-8"
             />
           </div>
         </CardHeader>
@@ -118,11 +139,16 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
               </p>
             </div>
           ) : (
-            <div className="border-t border-border pt-2">
+            <div className="border-t border-border/70 pt-2">
               {/* Mobile card layout */}
-              <div className="divide-y divide-border md:hidden">
+              <div className="divide-y divide-border/70 md:hidden">
                 {filtered.map((grant) => {
-                  const isActive = grant.revokedAt === null;
+                  const status = resolveGrantStatus(grant);
+                  const subjectLabel = resolveSubjectLabel(grant);
+                  const grantTypeLabel =
+                    grant.grantType === 'client_credentials'
+                      ? t.grants.grantTypes.client_credentials
+                      : t.grants.grantTypes.authorization_code;
                   return (
                     <div key={grant.id} className="space-y-2.5 py-3.5">
                       <div className="flex items-start justify-between gap-3">
@@ -130,21 +156,24 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
                           <div className="truncate font-medium text-sm text-foreground">
                             {grant.clientName}
                           </div>
-                          <div
-                            dir="ltr"
-                            className="truncate text-start font-mono text-xs text-muted-foreground"
-                          >
-                            {grant.principalEmail ?? grant.principalId}
+                          <div className="text-xs text-muted-foreground">
+                            {grantTypeLabel} ·{' '}
+                            <span
+                              dir={grant.grantType === 'client_credentials' ? undefined : 'ltr'}
+                              className="font-mono"
+                            >
+                              {subjectLabel}
+                            </span>
                           </div>
                         </div>
                         <span
                           className={
-                            isActive
-                              ? 'shrink-0 text-xs font-medium text-emerald-600 dark:text-emerald-400'
+                            status.isActive
+                              ? 'shrink-0 text-xs font-medium text-brand-accent'
                               : 'shrink-0 text-xs font-medium text-muted-foreground'
                           }
                         >
-                          {isActive ? t.common.active : t.grants.revokedLabel}
+                          {status.label}
                         </span>
                       </div>
                       <div
@@ -157,7 +186,7 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
                         <span className="text-xs text-muted-foreground tabular-nums">
                           {formatTimestamp(grant.createdAt, locale)}
                         </span>
-                        {isActive && (
+                        {status.isActive && (
                           <Button
                             type="button"
                             variant="outline"
@@ -191,30 +220,42 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
                   </TableHeader>
                   <TableBody>
                     {filtered.map((grant) => {
-                      const isActive = grant.revokedAt === null;
+                      const status = resolveGrantStatus(grant);
+                      const subjectLabel = resolveSubjectLabel(grant);
+                      const grantTypeLabel =
+                        grant.grantType === 'client_credentials'
+                          ? t.grants.grantTypes.client_credentials
+                          : t.grants.grantTypes.authorization_code;
                       return (
                         <TableRow key={grant.id}>
                           <TableCell>
                             <div className="font-medium text-foreground">
                               {grant.clientName}
                             </div>
-                            <div
-                              dir="ltr"
-                              className="w-fit font-mono text-xs text-muted-foreground"
-                            >
-                              {grant.clientId}
+                            <div className="text-xs text-muted-foreground">
+                              <span>{grantTypeLabel}</span>
+                              <span className="mx-1">·</span>
+                              <span dir="ltr" className="font-mono">
+                                {grant.clientId}
+                              </span>
                             </div>
                           </TableCell>
                           <TableCell>
                             <div
-                              dir="ltr"
+                              dir={grant.grantType === 'client_credentials' ? undefined : 'ltr'}
                               className="w-fit text-xs font-medium text-foreground"
                             >
-                              {grant.principalEmail ?? grant.principalId}
+                              {subjectLabel}
                             </div>
                             {grant.principalDisplayName && (
                               <div className="text-xs text-muted-foreground">
                                 {grant.principalDisplayName}
+                              </div>
+                            )}
+                            {grant.expiresAt && (
+                              <div className="text-xs text-muted-foreground tabular-nums">
+                                {t.grants.expiresPrefix}{' '}
+                                {formatTimestamp(grant.expiresAt, locale)}
                               </div>
                             )}
                           </TableCell>
@@ -228,23 +269,19 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
                             <div className="flex items-center gap-2 text-xs font-medium">
                               <span
                                 className={
-                                  isActive
-                                    ? 'size-1.5 rounded-full bg-emerald-500'
+                                  status.isActive
+                                    ? 'size-1.5 rounded-full bg-brand-accent'
                                     : 'size-1.5 rounded-full bg-muted-foreground/50'
                                 }
                               />
-                              <span>
-                                {isActive
-                                  ? t.common.active
-                                  : t.grants.revokedLabel}
-                              </span>
+                              <span>{status.label}</span>
                             </div>
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground tabular-nums">
                             {formatTimestamp(grant.createdAt, locale)}
                           </TableCell>
                           <TableCell className="text-end">
-                            {isActive ? (
+                            {status.isActive ? (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -287,7 +324,7 @@ export function GrantsView({ loading, grants, onRefresh }: GrantsViewProps) {
               {revokeTarget
                 ? t.grants.revokeDesc(
                     revokeTarget.clientName,
-                    revokeTarget.principalEmail ?? revokeTarget.principalId,
+                    resolveSubjectLabel(revokeTarget),
                   )
                 : ''}
             </DialogDescription>

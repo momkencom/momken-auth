@@ -7,13 +7,6 @@ import { KeyRound, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -88,102 +81,101 @@ function ResetPasswordContent() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: 'easeOut' }}
-      className="w-full max-w-md space-y-4"
+      className="w-full max-w-[380px] space-y-7"
     >
-      <Card className="gap-4 py-6 shadow-none">
-        <CardHeader className="px-6 pb-0">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <KeyRound className="size-3.5" />
-            <span>{t.brand.shortName}</span>
-          </div>
-          <CardTitle className="mt-1 font-heading text-xl font-semibold">
-            {t.pages.resetPassword.title}
-          </CardTitle>
-          <CardDescription className="text-xs">
-            {t.pages.resetPassword.description}
-          </CardDescription>
-        </CardHeader>
+      <div className="flex flex-col items-center text-center">
+        <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-foreground text-background">
+          <KeyRound className="size-5" />
+        </div>
+        <h1 className="font-heading text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+          {t.pages.resetPassword.title}
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          {t.pages.resetPassword.description}
+        </p>
+      </div>
 
-        <CardContent className="px-6 pt-0">
-          <Tabs
-            value={tab}
-            onValueChange={(value) =>
-              setTab(value === 'confirm' ? 'confirm' : 'request')
-            }
-          >
-            <TabsList className="w-full">
-              <TabsTrigger value="request">
-                {t.auth.requestTokenTab}
-              </TabsTrigger>
-              <TabsTrigger value="confirm">{t.auth.applyTokenTab}</TabsTrigger>
-            </TabsList>
+      <Tabs
+        value={tab}
+        onValueChange={(value) =>
+          setTab(value === 'confirm' ? 'confirm' : 'request')
+        }
+      >
+        <TabsList className="w-full rounded-full p-1">
+          <TabsTrigger value="request" className="rounded-full">
+            {t.auth.requestTokenTab}
+          </TabsTrigger>
+          <TabsTrigger value="confirm" className="rounded-full">
+            {t.auth.applyTokenTab}
+          </TabsTrigger>
+        </TabsList>
 
-            <TabsContent value="request" className="pt-3">
-              <form onSubmit={handleRequest} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="page-reset-email">
-                    {t.auth.accountEmailLabel}
-                  </Label>
-                  <Input
-                    id="page-reset-email"
-                    type="email"
-                    dir="ltr"
-                    required
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  className="min-h-[44px] w-full"
-                  disabled={busy}
-                >
-                  {busy ? t.auth.sending : t.auth.sendResetEmail}
-                </Button>
-              </form>
-            </TabsContent>
+        <TabsContent value="request" className="pt-5">
+          <form onSubmit={handleRequest} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="page-reset-email" className="px-1 text-xs text-muted-foreground">
+                {t.auth.accountEmailLabel}
+              </Label>
+              <Input
+                id="page-reset-email"
+                type="email"
+                dir="ltr"
+                required
+                className="h-11 rounded-full px-4"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              className="h-11 w-full"
+              disabled={busy}
+            >
+              {busy ? t.auth.sending : t.auth.sendResetEmail}
+            </Button>
+          </form>
+        </TabsContent>
 
-            <TabsContent value="confirm" className="pt-3">
-              <form onSubmit={handleConfirm} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="page-reset-token">
-                    {t.auth.resetTokenLabel}
-                  </Label>
-                  <Input
-                    id="page-reset-token"
-                    dir="ltr"
-                    required
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="page-reset-password">
-                    {t.auth.newPasswordMinLabel}
-                  </Label>
-                  <Input
-                    id="page-reset-password"
-                    type="password"
-                    dir="ltr"
-                    required
-                    minLength={12}
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  className="min-h-[44px] w-full"
-                  disabled={busy}
-                >
-                  {busy ? t.auth.updating : t.auth.resetPasswordSubmit}
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+        <TabsContent value="confirm" className="pt-5">
+          <form onSubmit={handleConfirm} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="page-reset-token" className="px-1 text-xs text-muted-foreground">
+                {t.auth.resetTokenLabel}
+              </Label>
+              <Input
+                id="page-reset-token"
+                dir="ltr"
+                required
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+                className="h-11 rounded-full px-4 font-mono text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="page-reset-password" className="px-1 text-xs text-muted-foreground">
+                {t.auth.newPasswordMinLabel}
+              </Label>
+              <Input
+                id="page-reset-password"
+                type="password"
+                dir="ltr"
+                required
+                minLength={12}
+                className="h-11 rounded-full px-4"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              className="h-11 w-full"
+              disabled={busy}
+            >
+              {busy ? t.auth.updating : t.auth.resetPasswordSubmit}
+            </Button>
+          </form>
+        </TabsContent>
+      </Tabs>
 
       <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
         <Link href="/account" className="hover:text-foreground hover:underline">
@@ -203,9 +195,9 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex h-14 items-center justify-between border-b border-border px-4 sm:px-6">
+      <header className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+          <div className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <ShieldCheck className="size-4" />
           </div>
           <span className="font-heading text-sm font-semibold tracking-tight whitespace-nowrap">
@@ -221,12 +213,11 @@ export default function ResetPasswordPage() {
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <React.Suspense
           fallback={
-            <Card className="w-full max-w-md py-6 shadow-none">
-              <CardContent className="space-y-3 px-6">
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-10 w-full" />
-              </CardContent>
-            </Card>
+            <div className="w-full max-w-[380px] space-y-4">
+              <Skeleton className="mx-auto size-10 rounded-full" />
+              <Skeleton className="mx-auto h-7 w-48" />
+              <Skeleton className="h-11 w-full rounded-full" />
+            </div>
           }
         >
           <ResetPasswordContent />

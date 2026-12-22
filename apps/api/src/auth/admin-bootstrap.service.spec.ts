@@ -114,6 +114,25 @@ describe('AdminBootstrapService', () => {
     expect(principal.rows[0]).toEqual({ role: 'member', status: 'disabled' });
   });
 
+  it('creates only one administrator when environment seeding runs concurrently', async () => {
+    process.env.ADMIN_SEED_PASSWORD = 'concurrent-bootstrap-password';
+
+    const results = await Promise.all([
+      bootstrap.seedFromEnvironment(),
+      bootstrap.seedFromEnvironment(),
+    ]);
+
+    expect(results.filter((result) => result.seeded)).toHaveLength(1);
+    const administrators = await database.query<{ count: number }>(
+      `SELECT COUNT(*) AS count
+       FROM principals p
+       INNER JOIN email_addresses e ON e.principal_id = p.id
+       WHERE e.normalized_email = ? AND p.role = 'admin'`,
+      ['admin@momken.com'],
+    );
+    expect(Number(administrators.rows[0]?.count)).toBe(1);
+  });
+
   it('allows one-time first-run bootstrap when env password is unset and locks afterward', async () => {
     await expect(auth.getAdminBootstrapStatus()).resolves.toEqual({
       bootstrapRequired: true,

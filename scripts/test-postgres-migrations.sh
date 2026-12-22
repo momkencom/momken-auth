@@ -17,7 +17,7 @@ cd "$ROOT_DIR"
 createdb momken_auth_runner
 export NODE_ENV=production
 export DATABASE_URL="postgresql://${PGUSER}@/momken_auth_runner?host=/tmp&port=${PGPORT}"
-pnpm --filter @momken-auth/api db:migrate
+npm run db:migrate --workspace=apps/api
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$

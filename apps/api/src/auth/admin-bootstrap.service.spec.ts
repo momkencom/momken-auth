@@ -60,7 +60,11 @@ describe('AdminBootstrapService', () => {
     }
 
     await database.query(
-      "UPDATE principals SET role = 'member', status = 'active' WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      `UPDATE principals
+       SET role = 'member', status = 'active'
+       WHERE id = (
+         SELECT principal_id FROM email_addresses WHERE normalized_email = ?
+       )`,
       ['admin@momken.com'],
     );
     process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-2';
@@ -75,7 +79,9 @@ describe('AdminBootstrapService', () => {
     });
     expect(originalPasswordSession.kind).toBe('session');
     if (originalPasswordSession.kind === 'session') {
-      const verified = await auth.authenticateSession(originalPasswordSession.token);
+      const verified = await auth.authenticateSession(
+        originalPasswordSession.token,
+      );
       expect(verified.role).toBe('member');
     }
     await expect(
@@ -86,7 +92,11 @@ describe('AdminBootstrapService', () => {
     ).rejects.toThrow('Invalid email or password');
 
     await database.query(
-      "UPDATE principals SET status = 'disabled' WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      `UPDATE principals
+       SET status = 'disabled'
+       WHERE id = (
+         SELECT principal_id FROM email_addresses WHERE normalized_email = ?
+       )`,
       ['admin@momken.com'],
     );
     process.env.ADMIN_SEED_PASSWORD = 'random-seed-password-3';
@@ -95,7 +105,10 @@ describe('AdminBootstrapService', () => {
       email: 'admin@momken.com',
     });
     const principal = await database.query<{ role: string; status: string }>(
-      "SELECT role, status FROM principals WHERE id = (SELECT principal_id FROM email_addresses WHERE normalized_email = ?)",
+      `SELECT role, status FROM principals
+       WHERE id = (
+         SELECT principal_id FROM email_addresses WHERE normalized_email = ?
+       )`,
       ['admin@momken.com'],
     );
     expect(principal.rows[0]).toEqual({ role: 'member', status: 'disabled' });

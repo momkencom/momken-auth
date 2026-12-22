@@ -663,35 +663,48 @@ export class OAuthService {
     const nextRefreshToken = createOpaqueToken();
 
     let refreshReuseDetected = false;
+    let refreshTokenInvalidated = false;
     await this.database.transaction(async (query) => {
       const consumed = await query(
         'UPDATE oauth_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND revoked_at IS NULL',
         [now, record.id],
       );
       if (consumed.rowCount !== 1) {
-        await query(
-          'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
-          [now, record.family_id],
+        const currentToken = await query<{
+          consumed_at: number | null;
+          revoked_at: number | null;
+        }>(
+          'SELECT consumed_at, revoked_at FROM oauth_tokens WHERE id = ? LIMIT 1',
+          [record.id],
         );
-        await query(
-          'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
-          [now, record.family_id],
-        );
-        await query(
-          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
-          [
-            randomUUID(),
-            record.principal_id,
-            'oauth.refresh_token_reuse_detected',
-            'failure',
-            JSON.stringify({
-              clientId: client.client_id,
-              familyId: record.family_id,
-            }),
-            now,
-          ],
-        );
-        refreshReuseDetected = true;
+        const current = currentToken.rows[0];
+        if (current?.consumed_at !== null && current?.revoked_at === null) {
+          await query(
+            'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+            [now, record.family_id],
+          );
+          await query(
+            'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
+            [now, record.family_id],
+          );
+          await query(
+            'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+            [
+              randomUUID(),
+              record.principal_id,
+              'oauth.refresh_token_reuse_detected',
+              'failure',
+              JSON.stringify({
+                clientId: client.client_id,
+                familyId: record.family_id,
+              }),
+              now,
+            ],
+          );
+          refreshReuseDetected = true;
+        } else {
+          refreshTokenInvalidated = true;
+        }
         return;
       }
       await query(
@@ -733,6 +746,9 @@ export class OAuthService {
       throw new UnauthorizedException(
         'Refresh token reuse detected; token family revoked',
       );
+    }
+    if (refreshTokenInvalidated) {
+      throw new UnauthorizedException('Invalid or revoked refresh token');
     }
 
     const scopes = new Set(record.scope.split(' '));

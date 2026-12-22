@@ -678,7 +678,7 @@ export class OAuthService {
           [record.id],
         );
         const current = currentToken.rows[0];
-        if (current?.consumed_at !== null && current?.revoked_at === null) {
+        if (current && current.consumed_at !== null && current.revoked_at === null) {
           await query(
             'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
             [now, record.family_id],

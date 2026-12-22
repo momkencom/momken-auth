@@ -51,6 +51,22 @@ describe('Authentication API (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.use(cookieParser());
+    // Browser-originated cookie mutations carry Origin; emulate that in E2E
+    // requests while unit tests cover explicit missing-Origin rejection.
+    app.use((request, _response, next) => {
+      const method = request.method.toUpperCase();
+      if (
+        request.headers.cookie &&
+        method !== 'GET' &&
+        method !== 'HEAD' &&
+        method !== 'OPTIONS' &&
+        !request.headers.origin &&
+        request.headers.host
+      ) {
+        request.headers.origin = `http://${request.headers.host}`;
+      }
+      next();
+    });
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(
       new ValidationPipe({

@@ -34,7 +34,11 @@ export function assertSameOriginForCookieMutation(request: Request): void {
   const method = request.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
   const origin = request.headers.origin;
-  if (!origin) return;
+  if (!origin) {
+    throw new ForbiddenException(
+      'Origin header required for cookie-authenticated mutations',
+    );
+  }
   const forwardedHost = request.headers['x-forwarded-host'];
   const rawHost =
     (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ??

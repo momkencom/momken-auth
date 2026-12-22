@@ -1024,14 +1024,47 @@ export class OAuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    if (
-      record.consumed_at !== null ||
-      record.revoked_at !== null ||
-      record.family_revoked_at !== null
-    ) {
-      let refreshReuseDetected = false;
+    if (record.expires_at <= now || record.status !== 'active') {
+      throw new UnauthorizedException('Expired refresh token or inactive user');
+    }
+
+    const nextAccessToken = createOpaqueToken();
+    const nextRefreshToken = createOpaqueToken();
+    let refreshReuseDetected = false;
     let refreshTokenInvalidated = false;
+
     await this.database.transaction(async (query) => {
+      if (
+        record.consumed_at !== null ||
+        record.revoked_at !== null ||
+        record.family_revoked_at !== null
+      ) {
+        await query(
+          'UPDATE oauth_token_families SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
+          [now, record.family_id],
+        );
+        await query(
+          'UPDATE oauth_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL',
+          [now, record.family_id],
+        );
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            record.principal_id,
+            'oauth.refresh_token_reuse_detected',
+            'failure',
+            JSON.stringify({
+              clientId: client.client_id,
+              familyId: record.family_id,
+            }),
+            now,
+          ],
+        );
+        refreshReuseDetected = true;
+        return;
+      }
+
       const consumed = await query(
         'UPDATE oauth_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND revoked_at IS NULL',
         [now, record.id],
@@ -1074,6 +1107,7 @@ export class OAuthService {
         }
         return;
       }
+
       await query(
         'INSERT INTO oauth_tokens (id, family_id, token_type, token_hash, expires_at, consumed_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
         [

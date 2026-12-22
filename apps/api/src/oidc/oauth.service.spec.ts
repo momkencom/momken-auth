@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rmSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { DatabaseService } from '../database/database.service.js';
+import {
+  DatabaseService,
+  type DatabaseQueryResult,
+} from '../database/database.service.js';
 import { OAuthService } from './oauth.service.js';
 import { SigningKeyService } from './signing-key.service.js';
 
@@ -25,6 +28,7 @@ describe('OAuthService refresh-token rotation', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await database.onModuleDestroy();
     rmSync('./.tmp', { recursive: true, force: true });
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
@@ -63,6 +67,27 @@ describe('OAuthService refresh-token rotation', () => {
     await database.query(
       'INSERT INTO oauth_tokens (id, family_id, token_type, token_hash, expires_at, consumed_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
       [randomUUID(), familyId, 'refresh', tokenHash, now + 60_000, now],
+    );
+
+    const originalQuery = database.query.bind(database);
+    let refreshLookups = 0;
+    let releaseRefreshLookups!: () => void;
+    const bothRefreshLookups = new Promise<void>((resolve) => {
+      releaseRefreshLookups = resolve;
+    });
+    vi.spyOn(database, 'query').mockImplementation(
+      async <Row>(
+        sql: string,
+        params: unknown[] = [],
+      ): Promise<DatabaseQueryResult<Row>> => {
+        const result = await originalQuery<Row>(sql, params);
+        if (sql.includes("WHERE t.token_hash = ? AND t.token_type = 'refresh'")) {
+          refreshLookups += 1;
+          if (refreshLookups === 2) releaseRefreshLookups();
+          await bothRefreshLookups;
+        }
+        return result;
+      },
     );
 
     const attempts = await Promise.allSettled([

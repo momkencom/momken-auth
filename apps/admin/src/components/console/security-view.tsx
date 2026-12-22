@@ -39,11 +39,13 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CopyButton } from '@/components/console/copy-button';
+import { PasskeysCard } from '@/components/console/passkeys-card';
 import { QrCodeDisplay } from '@/components/console/qr-code-display';
 import { useI18n } from '@/components/console/i18n-provider';
 import {
   api,
   ApiError,
+  type PasskeyCredential,
   type PrincipalProfile,
   type SessionItem,
   type TotpEnrollResult,
@@ -56,6 +58,7 @@ interface SecurityViewProps {
   loading: boolean;
   sessions: SessionItem[];
   totpStatus: TotpStatus | null;
+  passkeys: PasskeyCredential[];
   onRefresh: () => Promise<void>;
 }
 
@@ -64,6 +67,7 @@ export function SecurityView({
   loading,
   sessions,
   totpStatus,
+  passkeys,
   onRefresh,
 }: SecurityViewProps) {
   const { locale, t } = useI18n();
@@ -361,6 +365,12 @@ export function SecurityView({
           </CardContent>
         </Card>
       </div>
+
+      <PasskeysCard
+        loading={loading}
+        passkeys={passkeys}
+        onRefresh={onRefresh}
+      />
 
       <Card className="gap-4 py-5 shadow-none">
         <CardHeader className="px-5 pb-0">

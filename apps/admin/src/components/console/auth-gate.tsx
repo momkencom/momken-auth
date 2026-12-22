@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   ExternalLink,
+  Fingerprint,
   KeyRound,
   Lock,
   QrCode,
@@ -46,6 +47,11 @@ import {
   type PrincipalProfile,
   type QrCreateResult,
 } from '@/lib/api';
+import {
+  getPasskeyAssertion,
+  isWebAuthnSupported,
+  PasskeyClientError,
+} from '@/lib/webauthn';
 
 type GateState =
   | { status: 'checking' }
@@ -71,6 +77,8 @@ export function AuthGate() {
   const [email, setEmail] = React.useState('admin@momken.com');
   const [password, setPassword] = React.useState('');
   const [loginBusy, setLoginBusy] = React.useState(false);
+  const [passkeyBusy, setPasskeyBusy] = React.useState(false);
+  const [passkeySupported, setPasskeySupported] = React.useState(true);
   const [cookieBlockedNotice, setCookieBlockedNotice] = React.useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<
     string | null
@@ -150,6 +158,10 @@ export function AuthGate() {
   React.useEffect(() => {
     void checkAuthState();
   }, [checkAuthState]);
+
+  React.useEffect(() => {
+    setPasskeySupported(isWebAuthnSupported());
+  }, []);
 
   const startQrSession = React.useCallback(async () => {
     setQrLoading(true);
@@ -312,6 +324,37 @@ export function AuthGate() {
       );
     } finally {
       setLoginBusy(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    if (!passkeySupported) {
+      toast.error(t.auth.passkeyUnsupported);
+      return;
+    }
+    setCookieBlockedNotice(false);
+    setPasskeyBusy(true);
+    try {
+      const { options, challengeId } = await api.beginPasskeyAuthentication();
+      const response = await getPasskeyAssertion(options);
+      await api.finishPasskeyAuthentication({ challengeId, response });
+      setPassword('');
+      await checkAuthState(true);
+    } catch (error) {
+      if (error instanceof PasskeyClientError) {
+        if (error.code === 'cancelled') toast.error(t.auth.passkeyCancelled);
+        else if (error.code === 'domain_mismatch')
+          toast.error(t.auth.passkeyDomainMismatch);
+        else if (error.code === 'unsupported')
+          toast.error(t.auth.passkeyUnsupported);
+        else toast.error(error.message || t.auth.passkeyAuthFailed);
+      } else {
+        toast.error(
+          error instanceof ApiError ? error.message : t.auth.passkeyAuthFailed,
+        );
+      }
+    } finally {
+      setPasskeyBusy(false);
     }
   }
 
@@ -617,9 +660,28 @@ export function AuthGate() {
                         <Button
                           type="submit"
                           className="min-h-[44px] w-full"
-                          disabled={loginBusy}
+                          disabled={loginBusy || passkeyBusy}
                         >
                           {loginBusy ? t.auth.signingIn : t.auth.signIn}
+                        </Button>
+                        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                          <span className="h-px flex-1 bg-border" />
+                          <span>{t.auth.orDivider}</span>
+                          <span className="h-px flex-1 bg-border" />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-[44px] w-full"
+                          disabled={loginBusy || passkeyBusy || !passkeySupported}
+                          onClick={() => void handlePasskeyLogin()}
+                        >
+                          <Fingerprint className="size-3.5" />
+                          <span>
+                            {passkeyBusy
+                              ? t.auth.passkeyAuthenticating
+                              : t.auth.signInWithPasskey}
+                          </span>
                         </Button>
                       </form>
                     </TabsContent>

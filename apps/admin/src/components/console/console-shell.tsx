@@ -50,6 +50,7 @@ import {
   type JwksDocument,
   type OAuthClient,
   type OidcDiscoveryMetadata,
+  type PasskeyCredential,
   type PrincipalProfile,
   type ReadinessStatus,
   type SessionItem,
@@ -102,6 +103,7 @@ export function ConsoleShell({ profile, onSignedOut }: ConsoleShellProps) {
   const [auditEvents, setAuditEvents] = React.useState<AuditEvent[]>([]);
   const [sessions, setSessions] = React.useState<SessionItem[]>([]);
   const [totpStatus, setTotpStatus] = React.useState<TotpStatus | null>(null);
+  const [passkeys, setPasskeys] = React.useState<PasskeyCredential[]>([]);
   const [readiness, setReadiness] = React.useState<ReadinessStatus | null>(null);
   const [discovery, setDiscovery] =
     React.useState<OidcDiscoveryMetadata | null>(null);
@@ -125,6 +127,7 @@ export function ConsoleShell({ profile, onSignedOut }: ConsoleShellProps) {
           auditRes,
           sessionsRes,
           totpRes,
+          passkeysRes,
           discoveryRes,
           readinessRes,
         ] = await Promise.all([
@@ -135,6 +138,7 @@ export function ConsoleShell({ profile, onSignedOut }: ConsoleShellProps) {
           api.listAuditEvents(auditLimit),
           api.listSessions(),
           api.getTotpStatus(),
+          api.listPasskeys(),
           api.getDiscoveryMetadata(),
           api.getReadiness().catch(() => null),
         ]);
@@ -146,6 +150,7 @@ export function ConsoleShell({ profile, onSignedOut }: ConsoleShellProps) {
         setAuditEvents(auditRes.events);
         setSessions(sessionsRes.sessions);
         setTotpStatus(totpRes);
+        setPasskeys(passkeysRes);
         setDiscovery(discoveryRes);
         setReadiness(readinessRes);
 
@@ -440,6 +445,7 @@ export function ConsoleShell({ profile, onSignedOut }: ConsoleShellProps) {
                   loading={loading}
                   sessions={sessions}
                   totpStatus={totpStatus}
+                  passkeys={passkeys}
                   onRefresh={() => loadConsoleData(true)}
                 />
               )}

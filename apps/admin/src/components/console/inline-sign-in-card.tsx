@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { ArrowLeft, Fingerprint, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,11 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useI18n } from '@/components/console/i18n-provider';
 import { api, ApiError } from '@/lib/api';
+import {
+  getPasskeyAssertion,
+  isWebAuthnSupported,
+  PasskeyClientError,
+} from '@/lib/webauthn';
 
 interface InlineSignInFormProps {
   onAuthenticated: () => Promise<void> | void;
@@ -25,12 +30,18 @@ export function InlineSignInForm({
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [passkeyBusy, setPasskeyBusy] = React.useState(false);
+  const [passkeySupported, setPasskeySupported] = React.useState(true);
 
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<
     string | null
   >(null);
   const [mfaTab, setMfaTab] = React.useState<'code' | 'recovery'>('code');
   const [mfaInput, setMfaInput] = React.useState('');
+
+  React.useEffect(() => {
+    setPasskeySupported(isWebAuthnSupported());
+  }, []);
 
   async function handlePasswordLogin(event: React.FormEvent) {
     event.preventDefault();
@@ -81,6 +92,37 @@ export function InlineSignInForm({
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    if (!passkeySupported) {
+      toast.error(t.auth.passkeyUnsupported);
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      const { options, challengeId } = await api.beginPasskeyAuthentication();
+      const response = await getPasskeyAssertion(options);
+      await api.finishPasskeyAuthentication({ challengeId, response });
+      setPassword('');
+      toast.success(t.auth.signInSuccess);
+      await onAuthenticated();
+    } catch (error) {
+      if (error instanceof PasskeyClientError) {
+        if (error.code === 'cancelled') toast.error(t.auth.passkeyCancelled);
+        else if (error.code === 'domain_mismatch')
+          toast.error(t.auth.passkeyDomainMismatch);
+        else if (error.code === 'unsupported')
+          toast.error(t.auth.passkeyUnsupported);
+        else toast.error(error.message || t.auth.passkeyAuthFailed);
+      } else {
+        toast.error(
+          error instanceof ApiError ? error.message : t.auth.passkeyAuthFailed,
+        );
+      }
+    } finally {
+      setPasskeyBusy(false);
     }
   }
 
@@ -191,9 +233,32 @@ export function InlineSignInForm({
           onChange={(event) => setPassword(event.target.value)}
         />
       </div>
-      <Button type="submit" className="min-h-[44px] w-full" disabled={busy}>
+      <Button
+        type="submit"
+        className="min-h-[44px] w-full"
+        disabled={busy || passkeyBusy}
+      >
         <Lock className="size-3.5" />
         <span>{busy ? t.auth.signingIn : t.auth.signIn}</span>
+      </Button>
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <span className="h-px flex-1 bg-border" />
+        <span>{t.auth.orDivider}</span>
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-[44px] w-full"
+        disabled={busy || passkeyBusy || !passkeySupported}
+        onClick={() => void handlePasskeyLogin()}
+      >
+        <Fingerprint className="size-3.5" />
+        <span>
+          {passkeyBusy
+            ? t.auth.passkeyAuthenticating
+            : t.auth.signInWithPasskey}
+        </span>
       </Button>
       {showRegisterLink && (
         <div className="flex items-center justify-center gap-3 pt-1 text-xs text-muted-foreground">

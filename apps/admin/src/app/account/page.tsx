@@ -49,12 +49,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CopyButton } from '@/components/console/copy-button';
 import { InlineSignInForm } from '@/components/console/inline-sign-in-card';
 import { LocaleToggle } from '@/components/console/locale-toggle';
+import { PasskeysCard } from '@/components/console/passkeys-card';
 import { QrCodeDisplay } from '@/components/console/qr-code-display';
 import { ThemeToggle } from '@/components/console/theme-toggle';
 import { useI18n } from '@/components/console/i18n-provider';
 import {
   api,
   ApiError,
+  type PasskeyCredential,
   type PrincipalProfile,
   type SessionItem,
   type TotpEnrollResult,
@@ -76,6 +78,7 @@ export default function AccountPortalPage() {
 
   const [sessions, setSessions] = React.useState<SessionItem[]>([]);
   const [totpStatus, setTotpStatus] = React.useState<TotpStatus | null>(null);
+  const [passkeys, setPasskeys] = React.useState<PasskeyCredential[]>([]);
   const [grants, setGrants] = React.useState<UserOAuthGrant[]>([]);
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -131,13 +134,15 @@ export default function AccountPortalPage() {
       setProfile(me);
       setDisplayName(me.displayName ?? '');
 
-      const [sessionsRes, totpRes, grantsRes] = await Promise.all([
+      const [sessionsRes, totpRes, passkeysRes, grantsRes] = await Promise.all([
         api.listSessions(),
         api.getTotpStatus(),
+        api.listPasskeys(),
         api.listMyGrants(),
       ]);
       setSessions(sessionsRes.sessions);
       setTotpStatus(totpRes);
+      setPasskeys(passkeysRes);
       setGrants(grantsRes.grants);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -620,92 +625,100 @@ export default function AccountPortalPage() {
                 )}
 
                 {activeTab === 'security' && (
-                  <Card className="gap-4 py-5 shadow-none">
-                    <CardHeader className="flex flex-col gap-3 px-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <CardTitle className="font-heading text-base font-semibold">
-                          {t.security.totpTitle}
-                        </CardTitle>
-                        <CardDescription className="mt-0.5 text-xs">
-                          {t.security.totpDescription}
-                        </CardDescription>
-                      </div>
-                      {totpStatus?.enabled ? (
-                        <div className="flex flex-wrap items-center gap-2">
+                  <div className="space-y-6">
+                    <Card className="gap-4 py-5 shadow-none">
+                      <CardHeader className="flex flex-col gap-3 px-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <CardTitle className="font-heading text-base font-semibold">
+                            {t.security.totpTitle}
+                          </CardTitle>
+                          <CardDescription className="mt-0.5 text-xs">
+                            {t.security.totpDescription}
+                          </CardDescription>
+                        </div>
+                        {totpStatus?.enabled ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[40px]"
+                              onClick={() => {
+                                setRegenPassword('');
+                                setRegenOpen(true);
+                              }}
+                            >
+                              <RefreshCw className="size-3.5" />
+                              <span>{t.security.newRecoveryCodes}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[40px] text-destructive hover:text-destructive"
+                              onClick={() => {
+                                setDisablePassword('');
+                                setDisableCode('');
+                                setDisableMethod('code');
+                                setDisableOpen(true);
+                              }}
+                            >
+                              <ShieldOff className="size-3.5" />
+                              <span>{t.security.disableTotp}</span>
+                            </Button>
+                          </div>
+                        ) : (
                           <Button
                             type="button"
-                            variant="outline"
                             size="sm"
-                            className="min-h-[40px]"
+                            className="min-h-[44px]"
                             onClick={() => {
-                              setRegenPassword('');
-                              setRegenOpen(true);
+                              setEnrollPassword('');
+                              setEnrollData(null);
+                              setConfirmCode('');
+                              setEnrollOpen(true);
                             }}
                           >
-                            <RefreshCw className="size-3.5" />
-                            <span>{t.security.newRecoveryCodes}</span>
+                            <Smartphone className="size-3.5" />
+                            <span>{t.security.enableTotp}</span>
                           </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="min-h-[40px] text-destructive hover:text-destructive"
-                            onClick={() => {
-                              setDisablePassword('');
-                              setDisableCode('');
-                              setDisableMethod('code');
-                              setDisableOpen(true);
-                            }}
-                          >
-                            <ShieldOff className="size-3.5" />
-                            <span>{t.security.disableTotp}</span>
-                          </Button>
+                        )}
+                      </CardHeader>
+                      <CardContent className="px-5 pt-0">
+                        <div className="divide-y divide-border border-t border-border text-xs">
+                          <div className="flex items-center justify-between gap-4 py-3">
+                            <span className="text-muted-foreground">
+                              {t.security.factorStatusLabel}
+                            </span>
+                            <span className="font-medium text-foreground">
+                              {totpStatus?.enabled
+                                ? t.security.totpEnabled
+                                : t.security.totpNotEnrolled}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 py-3">
+                            <span className="text-muted-foreground">
+                              {t.security.remainingRecoveryCodes}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="font-mono font-medium text-foreground tabular-nums"
+                            >
+                              {totpStatus?.enabled
+                                ? `${totpStatus.recoveryCodesRemaining} / 10`
+                                : '0 / 10'}
+                            </span>
+                          </div>
                         </div>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="min-h-[44px]"
-                          onClick={() => {
-                            setEnrollPassword('');
-                            setEnrollData(null);
-                            setConfirmCode('');
-                            setEnrollOpen(true);
-                          }}
-                        >
-                          <Smartphone className="size-3.5" />
-                          <span>{t.security.enableTotp}</span>
-                        </Button>
-                      )}
-                    </CardHeader>
-                    <CardContent className="px-5 pt-0">
-                      <div className="divide-y divide-border border-t border-border text-xs">
-                        <div className="flex items-center justify-between gap-4 py-3">
-                          <span className="text-muted-foreground">
-                            {t.security.factorStatusLabel}
-                          </span>
-                          <span className="font-medium text-foreground">
-                            {totpStatus?.enabled
-                              ? t.security.totpEnabled
-                              : t.security.totpNotEnrolled}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-4 py-3">
-                          <span className="text-muted-foreground">
-                            {t.security.remainingRecoveryCodes}
-                          </span>
-                          <span
-                            dir="ltr"
-                            className="font-mono font-medium text-foreground tabular-nums"
-                          >
-                            {totpStatus?.enabled
-                              ? `${totpStatus.recoveryCodesRemaining} / 10`
-                              : '0 / 10'}
-                          </span>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                      </CardContent>
+                    </Card>
+
+                    <PasskeysCard
+                      loading={refreshing}
+                      passkeys={passkeys}
+                      onRefresh={() => loadAccount(true)}
+                    />
+                  </div>
                 )}
 
                 {activeTab === 'sessions' && (

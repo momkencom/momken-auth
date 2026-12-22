@@ -1,3 +1,10 @@
+import type {
+  PasskeyAuthenticationResponseJSON,
+  PasskeyCreationOptionsJSON,
+  PasskeyRegistrationResponseJSON,
+  PasskeyRequestOptionsJSON,
+} from '@/lib/webauthn';
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -46,6 +53,25 @@ export interface TotpStatus {
 export interface TotpEnrollResult {
   secret: string;
   otpauthUrl: string;
+}
+
+export interface PasskeyCredential {
+  credentialId: string;
+  name: string;
+  deviceType: 'singleDevice' | 'multiDevice' | string;
+  backedUp: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PasskeyRegistrationOptionsResult {
+  options: PasskeyCreationOptionsJSON;
+  challengeId: string;
+}
+
+export interface PasskeyAuthenticationOptionsResult {
+  options: PasskeyRequestOptionsJSON;
+  challengeId: string;
 }
 
 export interface AdminPrincipal {
@@ -462,6 +488,65 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ currentPassword }),
     });
+  },
+
+  listPasskeys(): Promise<PasskeyCredential[]> {
+    return request<PasskeyCredential[]>('/v1/auth/passkeys');
+  },
+
+  beginPasskeyRegistration(
+    currentPassword: string,
+  ): Promise<PasskeyRegistrationOptionsResult> {
+    return request<PasskeyRegistrationOptionsResult>(
+      '/v1/auth/passkeys/registration/options',
+      {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword }),
+      },
+    );
+  },
+
+  finishPasskeyRegistration(input: {
+    challengeId: string;
+    response: PasskeyRegistrationResponseJSON;
+    name: string;
+  }): Promise<{ registered: true; credentialId: string }> {
+    return request('/v1/auth/passkeys/registration/verify', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  beginPasskeyAuthentication(): Promise<PasskeyAuthenticationOptionsResult> {
+    return request<PasskeyAuthenticationOptionsResult>(
+      '/v1/auth/passkeys/authentication/options',
+      {
+        method: 'POST',
+      },
+    );
+  },
+
+  finishPasskeyAuthentication(input: {
+    challengeId: string;
+    response: PasskeyAuthenticationResponseJSON;
+  }): Promise<{ authenticated: true; expiresAt: string }> {
+    return request('/v1/auth/passkeys/authentication/verify', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  revokePasskey(
+    credentialId: string,
+    currentPassword: string,
+  ): Promise<{ removed: true }> {
+    return request(
+      `/v1/auth/passkeys/${encodeURIComponent(credentialId)}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword }),
+      },
+    );
   },
 
   listPrincipals(limit = 100): Promise<{ principals: AdminPrincipal[] }> {

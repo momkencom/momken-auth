@@ -130,6 +130,14 @@ export interface Translations {
     qrOpenApprovePage: string;
     createAccountLink: string;
     accountPortalLink: string;
+    orDivider: string;
+    signInWithPasskey: string;
+    passkeyAuthenticating: string;
+    passkeyUnsupported: string;
+    passkeyCancelled: string;
+    passkeyAlreadyRegistered: string;
+    passkeyDomainMismatch: string;
+    passkeyAuthFailed: string;
   };
   overview: {
     principalsCard: string;
@@ -489,6 +497,52 @@ export interface Translations {
       copyLabel: string;
       savedButton: string;
     };
+    passkeys: {
+      title: string;
+      description: string;
+      addButton: string;
+      verifyButton: string;
+      verifyingButton: string;
+      verifySuccessToast: string;
+      unsupportedNotice: string;
+      emptyTitle: string;
+      emptyDescription: string;
+      deviceSingle: string;
+      deviceMulti: string;
+      syncedLabel: string;
+      notSyncedLabel: string;
+      neverUsed: string;
+      removeButton: string;
+      columns: {
+        name: string;
+        credentialId: string;
+        type: string;
+        created: string;
+        lastUsed: string;
+        action: string;
+      };
+      registerDialog: {
+        title: string;
+        description: string;
+        nameLabel: string;
+        namePlaceholder: string;
+        currentPasswordLabel: string;
+        passwordMinHint: string;
+        submit: string;
+        registering: string;
+        successToast: string;
+        failedToast: string;
+      };
+      removeDialog: {
+        title: string;
+        description: (name: string) => string;
+        currentPasswordLabel: string;
+        submit: string;
+        removing: string;
+        successToast: string;
+        failedToast: string;
+      };
+    };
   };
   pages: {
     backToConsole: string;
@@ -773,6 +827,17 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       qrOpenApprovePage: 'Open Approval Page',
       createAccountLink: 'Create account',
       accountPortalLink: 'Account portal',
+      orDivider: 'or',
+      signInWithPasskey: 'Sign in with Passkey',
+      passkeyAuthenticating: 'Waiting for passkey…',
+      passkeyUnsupported:
+        'Passkeys (WebAuthn) are not supported in this browser or context.',
+      passkeyCancelled: 'Passkey prompt was cancelled or timed out.',
+      passkeyAlreadyRegistered:
+        'This authenticator already has a passkey registered for your account.',
+      passkeyDomainMismatch:
+        'Passkey origin/RP ID does not match this domain. Configure WEBAUTHN_RP_ID and WEBAUTHN_ORIGIN on the server.',
+      passkeyAuthFailed: 'Passkey authentication failed',
     },
     overview: {
       principalsCard: 'Principals',
@@ -1170,6 +1235,57 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         copyLabel: 'Recovery Codes',
         savedButton: 'I Have Saved These Codes',
       },
+      passkeys: {
+        title: 'Passkeys (WebAuthn)',
+        description:
+          'Register hardware security keys or platform authenticators (Touch ID, Face ID, Windows Hello) for phishing-resistant sign-in.',
+        addButton: 'Add Passkey',
+        verifyButton: 'Test Passkey',
+        verifyingButton: 'Verifying…',
+        verifySuccessToast: 'Passkey verified and session refreshed',
+        unsupportedNotice:
+          'This browser does not support WebAuthn passkeys. Try a modern browser over HTTPS or localhost.',
+        emptyTitle: 'No passkeys registered yet',
+        emptyDescription:
+          'Add a passkey to sign in quickly without entering your password or TOTP code.',
+        deviceSingle: 'Device-bound',
+        deviceMulti: 'Multi-device',
+        syncedLabel: 'Synced',
+        notSyncedLabel: 'Not synced',
+        neverUsed: 'Never',
+        removeButton: 'Remove',
+        columns: {
+          name: 'Label',
+          credentialId: 'Credential ID',
+          type: 'Type',
+          created: 'Registered',
+          lastUsed: 'Last Used',
+          action: 'Action',
+        },
+        registerDialog: {
+          title: 'Register a New Passkey',
+          description:
+            'Name your passkey and confirm your current password before completing verification on your device.',
+          nameLabel: 'Passkey label',
+          namePlaceholder: 'e.g. MacBook Touch ID, YubiKey 5',
+          currentPasswordLabel: 'Current password',
+          passwordMinHint: 'Confirm your password (minimum 12 characters).',
+          submit: 'Continue to Device Prompt',
+          registering: 'Waiting for device…',
+          successToast: 'Passkey registered successfully',
+          failedToast: 'Failed to register passkey',
+        },
+        removeDialog: {
+          title: 'Remove passkey?',
+          description: (name) =>
+            `Confirm your current password to remove "${name}". You will no longer be able to sign in with it.`,
+          currentPasswordLabel: 'Current password',
+          submit: 'Remove Passkey',
+          removing: 'Removing…',
+          successToast: 'Passkey removed',
+          failedToast: 'Failed to remove passkey',
+        },
+      },
     },
     pages: {
       backToConsole: 'Admin Console',
@@ -1465,6 +1581,17 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       qrOpenApprovePage: 'فتح صفحة الموافقة',
       createAccountLink: 'إنشاء حساب جديد',
       accountPortalLink: 'بوابة الحساب',
+      orDivider: 'أو',
+      signInWithPasskey: 'الدخول بمفتاح المرور (Passkey)',
+      passkeyAuthenticating: 'بانتظار مفتاح المرور…',
+      passkeyUnsupported:
+        'مفاتيح المرور (WebAuthn) غير مدعومة في هذا المتصفح أو السياق.',
+      passkeyCancelled: 'تم إلغاء طلب مفتاح المرور أو انتهت مهلة الاستجابة.',
+      passkeyAlreadyRegistered:
+        'هذا الجهاز لديه مفتاح مرور مسجل بالفعل لهذا الحساب.',
+      passkeyDomainMismatch:
+        'نطاق الصفحة لا يطابق إعدادات WEBAUTHN_RP_ID و WEBAUTHN_ORIGIN على الخادم.',
+      passkeyAuthFailed: 'تعذرت المصادقة بمفتاح المرور',
     },
     overview: {
       principalsCard: 'الهويات',
@@ -1859,6 +1986,57 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           'يعمل كل رمز مرة واحدة فقط عند فقدان الوصول لتطبيق المصادقة. احفظها في مكان آمن — لن تُعرض مرة أخرى.',
         copyLabel: 'رموز الاسترداد',
         savedButton: 'تم حفظ الرموز بأمان',
+      },
+      passkeys: {
+        title: 'مفاتيح المرور (WebAuthn)',
+        description:
+          'سجّل مفاتيح الأمان المادية أو مصادقة الجهاز (Touch ID / Face ID / Windows Hello) لتسجيل دخول مقاوم للتصيد.',
+        addButton: 'إضافة مفتاح مرور',
+        verifyButton: 'اختبار مفتاح المرور',
+        verifyingButton: 'جارٍ التحقق…',
+        verifySuccessToast: 'تم التحقق من مفتاح المرور وتحديث الجلسة',
+        unsupportedNotice:
+          'هذا المتصفح لا يدعم مفاتيح المرور WebAuthn. استخدم متصفحًا حديثًا عبر HTTPS أو localhost.',
+        emptyTitle: 'لا توجد مفاتيح مرور مسجلة بعد',
+        emptyDescription:
+          'أضف مفتاح مرور لتسجيل الدخول بسرعة دون إدخال كلمة المرور أو رمز TOTP.',
+        deviceSingle: 'مرتبط بالجهاز',
+        deviceMulti: 'متعدد الأجهزة',
+        syncedLabel: 'متزامن',
+        notSyncedLabel: 'غير متزامن',
+        neverUsed: 'لم يُستخدم بعد',
+        removeButton: 'إزالة',
+        columns: {
+          name: 'التسمية',
+          credentialId: 'معرّف المفتاح',
+          type: 'النوع',
+          created: 'تاريخ التسجيل',
+          lastUsed: 'آخر استخدام',
+          action: 'الإجراء',
+        },
+        registerDialog: {
+          title: 'تسجيل مفتاح مرور جديد',
+          description:
+            'اختر اسمًا لمفتاح المرور وأكّد كلمة المرور الحالية قبل إتمام التحقق على جهازك.',
+          nameLabel: 'اسم مفتاح المرور',
+          namePlaceholder: 'مثال: MacBook Touch ID أو YubiKey',
+          currentPasswordLabel: 'كلمة المرور الحالية',
+          passwordMinHint: 'أكّد كلمة المرور (12 حرفًا على الأقل).',
+          submit: 'المتابعة إلى مطالبة الجهاز',
+          registering: 'بانتظار استجابة الجهاز…',
+          successToast: 'تم تسجيل مفتاح المرور بنجاح',
+          failedToast: 'تعذر تسجيل مفتاح المرور',
+        },
+        removeDialog: {
+          title: 'هل تريد إزالة مفتاح المرور؟',
+          description: (name) =>
+            `أكّد كلمة المرور الحالية لإزالة "${name}". لن تتمكن من استخدامه لتسجيل الدخول بعد ذلك.`,
+          currentPasswordLabel: 'كلمة المرور الحالية',
+          submit: 'إزالة مفتاح المرور',
+          removing: 'جارٍ الإزالة…',
+          successToast: 'تمت إزالة مفتاح المرور',
+          failedToast: 'تعذرت إزالة مفتاح المرور',
+        },
       },
     },
     pages: {

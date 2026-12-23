@@ -98,7 +98,13 @@ export class AuthController {
     @Body() body: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.auth.login(body);
+    const result = await this.auth.login(body, {
+      ip: request.ip || request.socket.remoteAddress,
+      userAgent:
+        typeof request.headers['user-agent'] === 'string'
+          ? request.headers['user-agent']
+          : undefined,
+    });
     if (result.kind === 'mfa_challenge') {
       return {
         mfaRequired: true,
@@ -307,10 +313,20 @@ export class AuthController {
     @Body() body: MfaChallengeDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const session = await this.auth.completeMfaChallenge(body.challengeToken, {
-      code: body.code,
-      recoveryCode: body.recoveryCode,
-    });
+    const session = await this.auth.completeMfaChallenge(
+      body.challengeToken,
+      {
+        code: body.code,
+        recoveryCode: body.recoveryCode,
+      },
+      {
+        ip: request.ip || request.socket.remoteAddress,
+        userAgent:
+          typeof request.headers['user-agent'] === 'string'
+            ? request.headers['user-agent']
+            : undefined,
+      },
+    );
     this.setSessionCookie(request, response, session.token, session.expiresAt);
     return { authenticated: true, expiresAt: session.expiresAt };
   }

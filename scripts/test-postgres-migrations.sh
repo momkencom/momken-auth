@@ -31,8 +31,8 @@ BEGIN
   SELECT count(*) INTO app_tables
   FROM information_schema.tables
   WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
-  IF app_tables <> 21 THEN
-    RAISE EXCEPTION 'Expected 21 application tables after migration, found %', app_tables;
+  IF app_tables <> 22 THEN
+    RAISE EXCEPTION 'Expected 22 application tables after migration, found %', app_tables;
   END IF;
 
   SELECT count(*) INTO qr_columns
@@ -48,6 +48,9 @@ BEGIN
   IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_login_challenges' AND column_name = 'attempt_count') <> 1 THEN
     RAISE EXCEPTION 'Missing MFA challenge attempt counter';
   END IF;
+  IF to_regclass('public.auth_login_contexts') IS NULL THEN
+    RAISE EXCEPTION 'Missing keyed login-context signal table';
+  END IF;
 
   IF qr_columns <> 9 THEN
     RAISE EXCEPTION 'Expected 9 QR login columns, found %', qr_columns;
@@ -56,8 +59,8 @@ BEGIN
   SELECT count(*) INTO foreign_keys
   FROM information_schema.table_constraints
   WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY';
-  IF foreign_keys <> 19 THEN
-    RAISE EXCEPTION 'Expected 19 foreign keys, found %', foreign_keys;
+  IF foreign_keys <> 20 THEN
+    RAISE EXCEPTION 'Expected 20 foreign keys, found %', foreign_keys;
   END IF;
 
   IF to_regclass('public.signing_keys_single_active') IS NULL THEN
@@ -71,8 +74,8 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 13 THEN
-    RAISE EXCEPTION 'Expected 13 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 14 THEN
+    RAISE EXCEPTION 'Expected 14 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -142,6 +145,7 @@ SQL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0009_peaceful_sharon_ventura.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0015_password_history.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0016_mfa_challenge_attempt_limit.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0017_login_context_risk_signals.sql
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
@@ -183,6 +187,9 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_login_challenges' AND column_name = 'attempt_count') <> 1 THEN
     RAISE EXCEPTION 'MFA challenge attempt counter missing after upgrade migration';
+  END IF;
+  IF to_regclass('public.auth_login_contexts') IS NULL THEN
+    RAISE EXCEPTION 'Login-context signal table missing after upgrade migration';
   END IF;
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Passkey principal index missing after upgrade';

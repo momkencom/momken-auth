@@ -20,10 +20,11 @@
 - Configurable per-principal concurrent-session cap; oldest active sessions are revoked transactionally before a new session is issued.
 - A security audit event records the limit and number of sessions revoked without recording session tokens or credentials.
 - MFA login challenges allow five invalid authenticator/recovery attempts, then consume the challenge and return HTTP 429; attempts are counted atomically and audited without recording submitted codes.
+- Password and MFA sign-ins record keyed IP/user-agent fingerprints; changed contexts emit a redacted `auth.login_context_changed` audit signal without storing raw addresses or user-agent strings.
 
 ## Remaining work
 
-- Adaptive risk-based authentication, suspicious-login signals, and risk-based step-up authentication.
+- Risk-based step-up enforcement, adaptive scoring beyond new-context signals, and browser-level verification of global sign-out and cross-instance PostgreSQL behavior.
 - Browser-level verification of the global sign-out flow and cross-instance PostgreSQL behavior.
 
 No production database was migrated and no production service was deployed.

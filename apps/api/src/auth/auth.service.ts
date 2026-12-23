@@ -9,9 +9,10 @@ import {
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, createHash, createHmac } from 'node:crypto';
 import { hash, verify, type Options } from '@node-rs/argon2';
 import { DatabaseService } from '../database/database.service.js';
+import type { DatabaseQuery } from '../database/database.service.js';
 import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
 import { base32Encode, verifyTotp } from './totp.js';
@@ -49,6 +50,7 @@ type RegistrationInput = {
 };
 
 type LoginInput = { email: string; password: string };
+type LoginContext = { ip?: string; userAgent?: string };
 type SessionResult = {
   kind: 'session';
   token: string;
@@ -71,6 +73,22 @@ type PrincipalRow = {
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function hashLoginContext(value: string): string {
+  const key = Buffer.from(
+    process.env.AUTH_ENCRYPTION_KEY?.trim() ?? '',
+    'base64',
+  );
+  if (key.length !== 32) {
+    throw new Error('AUTH_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+  }
+  const fingerprintKey = createHmac('sha256', key)
+    .update('momken-auth/login-context/v1')
+    .digest();
+  return createHmac('sha256', fingerprintKey)
+    .update(value.slice(0, 512))
+    .digest('hex');
 }
 
 function createOpaqueToken(): string {
@@ -227,7 +245,7 @@ export class AuthService {
     return { verified: true };
   }
 
-  async login(input: LoginInput): Promise<LoginResult> {
+  async login(input: LoginInput, context?: LoginContext): Promise<LoginResult> {
     const email = normalizeEmail(input.email);
     const lookup = await this.database.query<PrincipalRow>(
       `SELECT p.id, p.status, c.secret_hash, e.verified_at
@@ -289,7 +307,7 @@ export class AuthService {
       };
     }
 
-    return this.issueSession(principal.id, 'password');
+    return this.issueSession(principal.id, 'password', context);
   }
 
   async getTotpStatus(
@@ -434,6 +452,7 @@ export class AuthService {
   async completeMfaChallenge(
     challengeToken: string,
     input: { code?: string; recoveryCode?: string },
+    context?: LoginContext,
   ): Promise<SessionResult> {
     if (Boolean(input.code) === Boolean(input.recoveryCode)) {
       throw new UnprocessableEntityException('Provide exactly one MFA code');
@@ -544,6 +563,12 @@ export class AuthService {
           resolveSessionPolicy().maxConcurrentSessions,
           resolveSessionPolicy().idleTimeoutMs,
         );
+        await this.recordLoginContext(
+          query,
+          challenge.principal_id,
+          context,
+          now,
+        );
         await query(
           'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [
@@ -587,9 +612,56 @@ export class AuthService {
     };
   }
 
+  private async recordLoginContext(
+    query: DatabaseQuery,
+    principalId: string,
+    context: LoginContext | undefined,
+    now: number,
+  ): Promise<void> {
+    if (!context || (!context.ip && !context.userAgent)) return;
+    const ipHash = hashLoginContext(context.ip ?? '');
+    const userAgentHash = hashLoginContext(context.userAgent ?? '');
+    const existing = await query<{
+      ip_hash: string;
+      user_agent_hash: string;
+    }>(
+      'SELECT ip_hash, user_agent_hash FROM auth_login_contexts WHERE principal_id = ? LIMIT 1',
+      [principalId],
+    );
+    const previous = existing.rows[0];
+    const ipChanged = Boolean(previous && previous.ip_hash !== ipHash);
+    const userAgentChanged = Boolean(
+      previous && previous.user_agent_hash !== userAgentHash,
+    );
+    await query(
+      `INSERT INTO auth_login_contexts
+       (principal_id, ip_hash, user_agent_hash, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(principal_id) DO UPDATE SET
+         ip_hash = excluded.ip_hash,
+         user_agent_hash = excluded.user_agent_hash,
+         updated_at = excluded.updated_at`,
+      [principalId, ipHash, userAgentHash, now],
+    );
+    if (previous && (ipChanged || userAgentChanged)) {
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.login_context_changed',
+          'success',
+          JSON.stringify({ ipChanged, userAgentChanged }),
+          now,
+        ],
+      );
+    }
+  }
+
   private async issueSession(
     principalId: string,
     method: string,
+    context?: LoginContext,
   ): Promise<SessionResult> {
     const token = createOpaqueToken();
     const now = Date.now();
@@ -602,6 +674,7 @@ export class AuthService {
         resolveSessionPolicy().maxConcurrentSessions,
         resolveSessionPolicy().idleTimeoutMs,
       );
+      await this.recordLoginContext(query, principalId, context, now);
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [randomUUID(), principalId, digest(token), expiresAt, now, now],

@@ -13,3 +13,13 @@
 The canonical public URL is `https://auth.momken.com`; production OIDC issuer will be `https://auth.momken.com/v1`. Activation is blocked until the hostname has a valid matching TLS certificate. See `docs/deployment/auth-momken-domain.md`.
 
 No production database, DNS, reverse proxy, TLS certificate, environment, or running service was changed.
+
+
+## Concurrent session cap
+
+- Added `AUTH_SESSION_MAX_CONCURRENT` (default 10, valid range 1–100).
+- Password, MFA, QR, federation, and passkey sign-ins enforce the cap in the same transaction that creates the new session.
+- The newest existing sessions are retained; the oldest active sessions are revoked before the new session is inserted.
+- PostgreSQL issuers serialize on the principal row; SQLite uses its existing immediate transaction lock.
+- Revocation is recorded as `auth.concurrent_session_limit` with only the configured limit and revoked count.
+- No session token, credential, or other authentication secret is written to the audit event.

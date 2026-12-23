@@ -9,7 +9,10 @@ import {
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { verify } from '@node-rs/argon2';
 import { DatabaseService } from '../database/database.service.js';
-import { resolveSessionPolicy } from '../auth/session-policy.js';
+import {
+  enforceConcurrentSessionLimit,
+  resolveSessionPolicy,
+} from '../auth/session-policy.js';
 import {
   WEBAUTHN_ADAPTER,
   type AuthenticationResponseJSON,
@@ -319,6 +322,13 @@ export class PasskeyService {
         );
         if (updated.rowCount !== 1)
           throw new UnauthorizedException('Passkey authentication failed');
+        await enforceConcurrentSessionLimit(
+          query,
+          passkey.principal_id,
+          now,
+          resolveSessionPolicy().maxConcurrentSessions,
+          resolveSessionPolicy().idleTimeoutMs,
+        );
         await query(
           'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [

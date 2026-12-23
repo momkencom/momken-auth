@@ -14,7 +14,10 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { decryptSecret, encryptSecret } from '../auth/secret-vault.js';
-import { resolveSessionPolicy } from '../auth/session-policy.js';
+import {
+  enforceConcurrentSessionLimit,
+  resolveSessionPolicy,
+} from '../auth/session-policy.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
   FEDERATION_OAUTH_CLIENT,
@@ -795,6 +798,13 @@ export class FederationService {
         );
       }
 
+      await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        now,
+        resolveSessionPolicy().maxConcurrentSessions,
+        resolveSessionPolicy().idleTimeoutMs,
+      );
       await query(
         `INSERT INTO auth_sessions (
            id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at

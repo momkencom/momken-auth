@@ -14,5 +14,8 @@
     "lint": "PATH=\"$PWD/../../apps/api/node_modules/.bin:$PATH\" oxlint --type-aware src/",
     "typecheck": "if command -v tsc >/dev/null 2>&1; then tsc --noEmit -p tsconfig.json; else ../../apps/api/node_modules/.bin/tsc --noEmit -p tsconfig.json; fi",
     "test": "tsx --test src/*.test.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
   }
 }

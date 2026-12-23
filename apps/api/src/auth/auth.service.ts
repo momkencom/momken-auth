@@ -29,6 +29,7 @@ import {
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
 const QR_LOGIN_TTL_MS = 2 * 60 * 1000;
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
 const LOCKOUT_MAX_FAILURES = 10;
@@ -441,13 +442,24 @@ export class AuthService {
     const challenges = await this.database.query<{
       id: string;
       principal_id: string;
+      attempt_count: number;
     }>(
-      'SELECT id, principal_id FROM mfa_login_challenges WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ? LIMIT 1',
+      'SELECT id, principal_id, attempt_count FROM mfa_login_challenges WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ? LIMIT 1',
       [digest(challengeToken), now],
     );
     const challenge = challenges.rows[0];
     if (!challenge)
       throw new UnauthorizedException('Invalid or expired MFA challenge');
+    if (challenge.attempt_count >= MFA_CHALLENGE_MAX_ATTEMPTS) {
+      await this.database.query(
+        'UPDATE mfa_login_challenges SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
+        [now, challenge.id],
+      );
+      throw new HttpException(
+        'Too many invalid MFA attempts. Sign in again.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
 
     await this.assertAccountNotLocked(challenge.principal_id);
 
@@ -462,7 +474,11 @@ export class AuthService {
       );
       const factor = factors.rows[0];
       if (!factor) {
-        await this.recordMfaFailure(challenge.principal_id, 'totp');
+        await this.recordMfaFailure(
+          challenge.principal_id,
+          'totp',
+          challenge.id,
+        );
         throw new UnauthorizedException('MFA factor is unavailable');
       }
       const result = verifyTotp(
@@ -474,7 +490,11 @@ export class AuthService {
         !result.valid ||
         (factor.last_used_step !== null && result.step <= factor.last_used_step)
       ) {
-        await this.recordMfaFailure(challenge.principal_id, 'totp');
+        await this.recordMfaFailure(
+          challenge.principal_id,
+          'totp',
+          challenge.id,
+        );
         throw new UnauthorizedException(
           'Invalid or already used authenticator code',
         );
@@ -550,10 +570,13 @@ export class AuthService {
         );
       });
     } catch (error) {
-      await this.recordMfaFailure(
-        challenge.principal_id,
-        input.code ? 'totp' : 'recovery_code',
-      );
+      if (error instanceof UnauthorizedException) {
+        await this.recordMfaFailure(
+          challenge.principal_id,
+          input.code ? 'totp' : 'recovery_code',
+          challenge.id,
+        );
+      }
       throw error;
     }
     return {
@@ -1730,7 +1753,49 @@ export class AuthService {
   private async recordMfaFailure(
     principalId: string,
     method: string,
+    challengeId?: string,
   ): Promise<void> {
+    const now = Date.now();
+    if (challengeId) {
+      const result = await this.database.transaction(async (query) => {
+        const updated = await query(
+          'UPDATE mfa_login_challenges SET attempt_count = attempt_count + 1 WHERE id = ? AND principal_id = ? AND consumed_at IS NULL AND expires_at > ?',
+          [challengeId, principalId, now],
+        );
+        if (updated.rowCount !== 1) return { attemptCount: 0, locked: false };
+        const attempts = await query<{ attempt_count: number }>(
+          'SELECT attempt_count FROM mfa_login_challenges WHERE id = ? LIMIT 1',
+          [challengeId],
+        );
+        const attemptCount = attempts.rows[0]?.attempt_count ?? 0;
+        const locked = attemptCount >= MFA_CHALLENGE_MAX_ATTEMPTS;
+        if (locked) {
+          await query(
+            'UPDATE mfa_login_challenges SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
+            [now, challengeId],
+          );
+        }
+        await query(
+          'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [
+            randomUUID(),
+            principalId,
+            'auth.mfa_challenge',
+            'failure',
+            JSON.stringify({ method, attemptCount, challengeLocked: locked }),
+            now,
+          ],
+        );
+        return { attemptCount, locked };
+      });
+      if (result.locked) {
+        throw new HttpException(
+          'Too many invalid MFA attempts. Sign in again.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      return;
+    }
     await this.database.query(
       'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
       [
@@ -1739,7 +1804,7 @@ export class AuthService {
         'auth.mfa_challenge',
         'failure',
         JSON.stringify({ method }),
-        Date.now(),
+        now,
       ],
     );
   }

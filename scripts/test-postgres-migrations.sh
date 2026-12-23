@@ -45,6 +45,10 @@ BEGIN
     RAISE EXCEPTION 'Missing auth_sessions.last_activity_at idle-timeout column';
   END IF;
 
+  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_login_challenges' AND column_name = 'attempt_count') <> 1 THEN
+    RAISE EXCEPTION 'Missing MFA challenge attempt counter';
+  END IF;
+
   IF qr_columns <> 9 THEN
     RAISE EXCEPTION 'Expected 9 QR login columns, found %', qr_columns;
   END IF;
@@ -67,8 +71,8 @@ BEGIN
   END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 12 THEN
-    RAISE EXCEPTION 'Expected 12 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 13 THEN
+    RAISE EXCEPTION 'Expected 13 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -137,6 +141,7 @@ VALUES ('migration-session', 'migration-principal', 'migration-session-hash', 17
 SQL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0009_peaceful_sharon_ventura.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0015_password_history.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0016_mfa_challenge_attempt_limit.sql
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
@@ -175,6 +180,9 @@ BEGIN
   END IF;
   IF to_regclass('public.password_history') IS NULL THEN
     RAISE EXCEPTION 'Password history table missing after upgrade migration';
+  END IF;
+  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mfa_login_challenges' AND column_name = 'attempt_count') <> 1 THEN
+    RAISE EXCEPTION 'MFA challenge attempt counter missing after upgrade migration';
   END IF;
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Passkey principal index missing after upgrade';

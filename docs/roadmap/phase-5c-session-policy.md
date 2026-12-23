@@ -31,3 +31,11 @@ No production database, DNS, reverse proxy, TLS certificate, environment, or run
 - Password change and reset validate the configured minimum and reject the current password plus the configured number of recently used passwords.
 - History stores only Argon2id password hashes, is pruned to the configured count, and is deleted when history is disabled.
 - Password-history reads, writes, and credential replacement occur in the same transaction; credential-row updates serialize concurrent changes.
+
+
+## MFA challenge attempt limit
+
+- Added an atomic `attempt_count` to each MFA login challenge.
+- Five invalid TOTP or recovery-code attempts consume the challenge and return HTTP 429; a new password sign-in is required to obtain another challenge.
+- Failure audit events include only the method, attempt count, and lock status; submitted authenticator and recovery codes are never stored.
+- Account-level lockout continues to aggregate MFA and password failures over its existing rolling window.

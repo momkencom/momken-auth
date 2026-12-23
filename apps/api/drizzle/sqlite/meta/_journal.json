@@ -85,6 +85,13 @@
       "when": 1797989417740,
       "tag": "0015_password_history",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797990267084,
+      "tag": "0016_mfa_challenge_attempt_limit",
+      "breakpoints": true
     }
   ]
 }

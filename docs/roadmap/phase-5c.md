@@ -22,7 +22,7 @@
 
 ## Remaining work
 
-- Configurable password policy/history.
+- Adaptive risk-based authentication and per-account challenge lockout improvements.
 - Recovery hardening, suspicious-login signals, and risk-based step-up authentication.
 - Browser-level verification of the global sign-out flow and cross-instance PostgreSQL behavior.
 

@@ -3,6 +3,7 @@ import { hash } from '@node-rs/argon2';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service.js';
 import { ARGON2_OPTIONS } from './auth.service.js';
+import { assertPasswordPolicy } from './password-policy.js';
 
 const DEFAULT_ADMIN_EMAIL = 'admin@momken.com';
 
@@ -17,7 +18,9 @@ export function configuredAdminEmail(): string {
 
 @Injectable()
 export class AdminBootstrapService implements OnModuleInit {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly database: DatabaseService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     if (process.env.NODE_ENV === 'test') return;
@@ -38,11 +41,7 @@ export class AdminBootstrapService implements OnModuleInit {
     if (!password) {
       return { seeded: false, email };
     }
-    if (password.length < 12 || password.length > 128) {
-      throw new Error(
-        'ADMIN_SEED_PASSWORD must be between 12 and 128 characters',
-      );
-    }
+    assertPasswordPolicy(password);
 
     const passwordHash = await hash(password, ARGON2_OPTIONS);
     const now = Date.now();

@@ -20,6 +20,11 @@ import {
   enforceConcurrentSessionLimit,
   resolveSessionPolicy,
 } from './session-policy.js';
+import {
+  assertPasswordNotReused,
+  assertPasswordPolicy,
+  recordPasswordHistory,
+} from './password-policy.js';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
@@ -102,6 +107,7 @@ export class AuthService {
   async register(input: RegistrationInput): Promise<{ accepted: true }> {
     const email = normalizeEmail(input.email);
     const appUrl = publicAppUrl();
+    assertPasswordPolicy(input.password);
     const passwordHash = await hash(input.password, ARGON2_OPTIONS);
     const now = Date.now();
     const principalId = randomUUID();
@@ -656,6 +662,7 @@ export class AuthService {
     token: string,
     newPassword: string,
   ): Promise<{ reset: true }> {
+    const passwordPolicy = assertPasswordPolicy(newPassword);
     const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
     const now = Date.now();
     const updated = await this.database.transaction(async (query) => {
@@ -665,11 +672,35 @@ export class AuthService {
       );
       const record = tokens.rows[0];
       if (!record) return false;
+      await query(
+        "UPDATE credentials SET updated_at = updated_at WHERE principal_id = ? AND kind = 'password'",
+        [record.principal_id],
+      );
+      const credentials = await query<{ secret_hash: string }>(
+        "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+        [record.principal_id],
+      );
+      const credential = credentials.rows[0];
+      if (!credential) return false;
+      await assertPasswordNotReused(
+        query,
+        record.principal_id,
+        newPassword,
+        credential.secret_hash,
+        passwordPolicy.historyCount,
+      );
       const consumed = await query(
         'UPDATE password_reset_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
         [now, record.id],
       );
       if (consumed.rowCount !== 1) return false;
+      await recordPasswordHistory(
+        query,
+        record.principal_id,
+        credential.secret_hash,
+        now,
+        passwordPolicy.historyCount,
+      );
       await query(
         "UPDATE credentials SET secret_hash = ?, updated_at = ? WHERE principal_id = ? AND kind = 'password'",
         [passwordHash, now, record.principal_id],
@@ -835,6 +866,7 @@ export class AuthService {
     const adminEmail = normalizeEmail(
       process.env.ADMIN_SEED_EMAIL?.trim() || 'admin@momken.com',
     );
+    assertPasswordPolicy(password);
     const passwordHash = await hash(password, ARGON2_OPTIONS);
     const now = Date.now();
     const principalId = randomUUID();
@@ -1264,9 +1296,36 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
 
+    const passwordPolicy = assertPasswordPolicy(newPassword);
     const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
     const now = Date.now();
     await this.database.transaction(async (query) => {
+      await query(
+        "UPDATE credentials SET updated_at = updated_at WHERE principal_id = ? AND kind = 'password'",
+        [principalId],
+      );
+      const currentRows = await query<{ secret_hash: string }>(
+        "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+        [principalId],
+      );
+      const current = currentRows.rows[0];
+      if (!current || current.secret_hash !== credential.secret_hash) {
+        throw new UnauthorizedException('Current password changed; retry');
+      }
+      await assertPasswordNotReused(
+        query,
+        principalId,
+        newPassword,
+        current.secret_hash,
+        passwordPolicy.historyCount,
+      );
+      await recordPasswordHistory(
+        query,
+        principalId,
+        current.secret_hash,
+        now,
+        passwordPolicy.historyCount,
+      );
       await query(
         "UPDATE credentials SET secret_hash = ?, updated_at = ? WHERE principal_id = ? AND kind = 'password'",
         [passwordHash, now, principalId],

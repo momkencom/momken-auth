@@ -31,8 +31,8 @@ BEGIN
   SELECT count(*) INTO app_tables
   FROM information_schema.tables
   WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
-  IF app_tables <> 20 THEN
-    RAISE EXCEPTION 'Expected 20 application tables after migration, found %', app_tables;
+  IF app_tables <> 21 THEN
+    RAISE EXCEPTION 'Expected 21 application tables after migration, found %', app_tables;
   END IF;
 
   SELECT count(*) INTO qr_columns
@@ -52,8 +52,8 @@ BEGIN
   SELECT count(*) INTO foreign_keys
   FROM information_schema.table_constraints
   WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY';
-  IF foreign_keys <> 18 THEN
-    RAISE EXCEPTION 'Expected 18 foreign keys, found %', foreign_keys;
+  IF foreign_keys <> 19 THEN
+    RAISE EXCEPTION 'Expected 19 foreign keys, found %', foreign_keys;
   END IF;
 
   IF to_regclass('public.signing_keys_single_active') IS NULL THEN
@@ -62,10 +62,13 @@ BEGIN
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Missing passkey principal lookup index';
   END IF;
+  IF to_regclass('public.password_history') IS NULL OR to_regclass('public.password_history_principal_created_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing password history table or lookup index';
+  END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 11 THEN
-    RAISE EXCEPTION 'Expected 11 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 12 THEN
+    RAISE EXCEPTION 'Expected 12 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -133,6 +136,7 @@ INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at,
 VALUES ('migration-session', 'migration-principal', 'migration-session-hash', 1735788045000, NULL, 1735787045000);
 SQL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0009_peaceful_sharon_ventura.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0015_password_history.sql
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
@@ -168,6 +172,9 @@ BEGIN
   END IF;
   IF to_regclass('public.passkey_credentials') IS NULL OR to_regclass('public.passkey_challenges') IS NULL THEN
     RAISE EXCEPTION 'Passkey tables missing after additive upgrade migrations';
+  END IF;
+  IF to_regclass('public.password_history') IS NULL THEN
+    RAISE EXCEPTION 'Password history table missing after upgrade migration';
   END IF;
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Passkey principal index missing after upgrade';

@@ -54,6 +54,24 @@ export const credentials = sqliteTable('credentials', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
+export const passwordHistory = sqliteTable(
+  'password_history',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    secretHash: text('secret_hash').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('password_history_principal_created_idx').on(
+      table.principalId,
+      table.createdAt,
+    ),
+  ],
+);
+
 export const applicationClients = sqliteTable('application_clients', {
   id: text('id').primaryKey(),
   clientId: text('client_id').notNull().unique(),

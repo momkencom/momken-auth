@@ -54,6 +54,39 @@ jobs:
       - name: API build
         run: pnpm --filter @momken-auth/api build
 
+  postgres-migrations:
+    name: PostgreSQL 17 migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 17 packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17 postgresql-client-17
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: PostgreSQL 17 migration and upgrade tests
+        run: pnpm run test:postgres-migrations
+
   admin:
     name: Admin (typecheck, lint, build)
     runs-on: ubuntu-latest

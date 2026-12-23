@@ -72,6 +72,15 @@ export const passwordHistory = sqliteTable(
   ],
 );
 
+export const authLoginContexts = sqliteTable('auth_login_contexts', {
+  principalId: text('principal_id')
+    .primaryKey()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  ipHash: text('ip_hash').notNull(),
+  userAgentHash: text('user_agent_hash').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
 export const applicationClients = sqliteTable('application_clients', {
   id: text('id').primaryKey(),
   clientId: text('client_id').notNull().unique(),

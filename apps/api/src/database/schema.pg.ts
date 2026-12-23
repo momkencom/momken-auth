@@ -74,6 +74,15 @@ export const passwordHistory = pgTable(
   ],
 );
 
+export const authLoginContexts = pgTable('auth_login_contexts', {
+  principalId: text('principal_id')
+    .primaryKey()
+    .references(() => principals.id, { onDelete: 'cascade' }),
+  ipHash: text('ip_hash').notNull(),
+  userAgentHash: text('user_agent_hash').notNull(),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+});
+
 export const applicationClients = pgTable('application_clients', {
   id: text('id').primaryKey(),
   clientId: text('client_id').notNull().unique(),

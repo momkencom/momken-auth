@@ -198,6 +198,47 @@ describe('AuthService', () => {
     expect(stored.rows[0]?.token_hash).not.toBe(session.token);
   });
 
+  it('stores keyed login-context fingerprints and audits a changed context', async () => {
+    await auth.register({
+      email: 'login-context@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+
+    const first = await auth.login(
+      { email: 'login-context@example.com', password: TEST_PASSWORD },
+      { ip: '203.0.113.10', userAgent: 'MomkenBrowser/1' },
+    );
+    const second = await auth.login(
+      { email: 'login-context@example.com', password: TEST_PASSWORD },
+      { ip: '203.0.113.11', userAgent: 'MomkenBrowser/1' },
+    );
+    if (first.kind !== 'session' || second.kind !== 'session')
+      throw new Error('Expected password sessions');
+
+    const context = await database.query<{
+      ip_hash: string;
+      user_agent_hash: string;
+    }>(
+      'SELECT ip_hash, user_agent_hash FROM auth_login_contexts WHERE principal_id = ?',
+      [second.principalId],
+    );
+    expect(context.rows[0]?.ip_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(context.rows[0]?.user_agent_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(context.rows[0]?.ip_hash).not.toContain('203.0.113.11');
+    const events = await database.query<{ metadata_json: string }>(
+      "SELECT metadata_json FROM audit_events WHERE actor_principal_id = ? AND event_type = 'auth.login_context_changed'",
+      [second.principalId],
+    );
+    expect(JSON.parse(events.rows[0]!.metadata_json)).toEqual({
+      ipChanged: true,
+      userAgentChanged: false,
+    });
+  });
+
   it('revokes the oldest session when the configured concurrent-session limit is reached', async () => {
     process.env.AUTH_SESSION_MAX_CONCURRENT = '1';
     await auth.register({
@@ -426,8 +467,15 @@ describe('AuthService', () => {
     const completed = await auth.completeMfaChallenge(
       challenge.challengeToken,
       { code },
+      { ip: '198.51.100.25', userAgent: 'MomkenMFA/1' },
     );
     expect(completed.kind).toBe('session');
+    if (completed.kind !== 'session') throw new Error('Expected session');
+    const mfaContext = await database.query<{ ip_hash: string }>(
+      'SELECT ip_hash FROM auth_login_contexts WHERE principal_id = ?',
+      [completed.principalId],
+    );
+    expect(mfaContext.rows[0]?.ip_hash).toMatch(/^[a-f0-9]{64}$/);
     await expect(
       auth.completeMfaChallenge(challenge.challengeToken, { code }),
     ).rejects.toThrow('Invalid or expired MFA challenge');

@@ -39,3 +39,10 @@ No production database, DNS, reverse proxy, TLS certificate, environment, or run
 - Five invalid TOTP or recovery-code attempts consume the challenge and return HTTP 429; a new password sign-in is required to obtain another challenge.
 - Failure audit events include only the method, attempt count, and lock status; submitted authenticator and recovery codes are never stored.
 - Account-level lockout continues to aggregate MFA and password failures over its existing rolling window.
+
+
+## Suspicious login-context signals
+
+- Password and MFA completion flows record keyed HMAC fingerprints for the request IP and user-agent, using a domain-separated key derived from `AUTH_ENCRYPTION_KEY`.
+- Only fingerprints are stored; raw IP addresses and user-agent strings are not persisted in the signal table or audit metadata.
+- A changed IP and/or user-agent emits `auth.login_context_changed` with boolean change indicators. This is a detection signal only; risk-based step-up enforcement remains a separate release item.

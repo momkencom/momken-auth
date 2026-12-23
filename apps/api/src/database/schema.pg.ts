@@ -56,6 +56,24 @@ export const credentials = pgTable('credentials', {
   updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
 });
 
+export const passwordHistory = pgTable(
+  'password_history',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    secretHash: text('secret_hash').notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    index('password_history_principal_created_idx').on(
+      table.principalId,
+      table.createdAt,
+    ),
+  ],
+);
+
 export const applicationClients = pgTable('application_clients', {
   id: text('id').primaryKey(),
   clientId: text('client_id').notNull().unique(),

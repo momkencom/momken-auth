@@ -23,3 +23,11 @@ No production database, DNS, reverse proxy, TLS certificate, environment, or run
 - PostgreSQL issuers serialize on the principal row; SQLite uses its existing immediate transaction lock.
 - Revocation is recorded as `auth.concurrent_session_limit` with only the configured limit and revoked count.
 - No session token, credential, or other authentication secret is written to the audit event.
+
+
+## Password policy and history
+
+- Added `AUTH_PASSWORD_MIN_LENGTH` (default 12, valid range 12–64) and `AUTH_PASSWORD_HISTORY_COUNT` (default 5, valid range 0–10).
+- Password change and reset validate the configured minimum and reject the current password plus the configured number of recently used passwords.
+- History stores only Argon2id password hashes, is pruned to the configured count, and is deleted when history is disabled.
+- Password-history reads, writes, and credential replacement occur in the same transaction; credential-row updates serialize concurrent changes.

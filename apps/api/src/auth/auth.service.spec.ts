@@ -26,12 +26,16 @@ describe('AuthService', () => {
   const oldDatabaseUrl = process.env.DATABASE_URL;
   const oldEncryptionKey = process.env.AUTH_ENCRYPTION_KEY;
   const oldMaxConcurrentSessions = process.env.AUTH_SESSION_MAX_CONCURRENT;
+  const oldPasswordMinLength = process.env.AUTH_PASSWORD_MIN_LENGTH;
+  const oldPasswordHistoryCount = process.env.AUTH_PASSWORD_HISTORY_COUNT;
 
   beforeEach(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/auth-service.sqlite';
     process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
     delete process.env.AUTH_SESSION_MAX_CONCURRENT;
+    delete process.env.AUTH_PASSWORD_MIN_LENGTH;
+    delete process.env.AUTH_PASSWORD_HISTORY_COUNT;
     database = new DatabaseService();
     await database.onModuleInit();
     await database.applySqliteMigrations();
@@ -51,6 +55,12 @@ describe('AuthService', () => {
     if (oldMaxConcurrentSessions === undefined)
       delete process.env.AUTH_SESSION_MAX_CONCURRENT;
     else process.env.AUTH_SESSION_MAX_CONCURRENT = oldMaxConcurrentSessions;
+    if (oldPasswordMinLength === undefined)
+      delete process.env.AUTH_PASSWORD_MIN_LENGTH;
+    else process.env.AUTH_PASSWORD_MIN_LENGTH = oldPasswordMinLength;
+    if (oldPasswordHistoryCount === undefined)
+      delete process.env.AUTH_PASSWORD_HISTORY_COUNT;
+    else process.env.AUTH_PASSWORD_HISTORY_COUNT = oldPasswordHistoryCount;
   });
 
   it('registers a normalized email identity without storing the password in plaintext', async () => {
@@ -487,6 +497,85 @@ describe('AuthService', () => {
         recoveryCode: recovery.recoveryCodes[0],
       }),
     ).rejects.toThrow('Invalid or already used recovery code');
+  });
+
+  it('enforces the configured minimum password length during registration', async () => {
+    process.env.AUTH_PASSWORD_MIN_LENGTH = '16';
+    await expect(
+      auth.register({
+        email: 'short-password@example.com',
+        password: 'twelve chars',
+      }),
+    ).rejects.toThrow('Password must be between 16 and 128 characters');
+  });
+
+  it('rejects reuse of a recently changed password', async () => {
+    await auth.register({
+      email: 'password-history@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const session = await auth.login({
+      email: 'password-history@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (session.kind !== 'session')
+      throw new Error('Expected a password session');
+
+    const replacement = 'a completely different secure password';
+    await auth.changePassword(
+      session.principalId,
+      TEST_PASSWORD,
+      replacement,
+      session.token,
+    );
+    await expect(
+      auth.changePassword(
+        session.principalId,
+        replacement,
+        TEST_PASSWORD,
+        session.token,
+      ),
+    ).rejects.toThrow('Password has been used recently');
+    const history = await database.query<{ count: number }>(
+      'SELECT COUNT(*) AS count FROM password_history WHERE principal_id = ?',
+      [session.principalId],
+    );
+    expect(history.rows[0]?.count).toBe(1);
+  });
+
+  it('prevents password reset from restoring a password in recent history', async () => {
+    await auth.register({
+      email: 'password-reset-history@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const session = await auth.login({
+      email: 'password-reset-history@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (session.kind !== 'session')
+      throw new Error('Expected a password session');
+    const replacement = 'another completely new secure password';
+    await auth.changePassword(
+      session.principalId,
+      TEST_PASSWORD,
+      replacement,
+      session.token,
+    );
+    await auth.requestPasswordReset('password-reset-history@example.com');
+    const resetToken = new URL(
+      mailer.messages[1]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await expect(auth.resetPassword(resetToken, TEST_PASSWORD)).rejects.toThrow(
+      'Password has been used recently',
+    );
   });
 
   it('returns the same password-reset response for unknown email addresses', async () => {

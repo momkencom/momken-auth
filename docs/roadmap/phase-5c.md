@@ -14,10 +14,15 @@
 - Password changes revoke all sessions except the current session.
 - Password reset revokes all active sessions and pending MFA challenges.
 
-## Remaining work
+## Delivered across Phase 5C increments
 
 - Configurable absolute and idle session lifetimes, with database-backed last-activity tracking.
-- Concurrent-session limits and configurable password policy/history.
+- Configurable per-principal concurrent-session cap; oldest active sessions are revoked transactionally before a new session is issued.
+- A security audit event records the limit and number of sessions revoked without recording session tokens or credentials.
+
+## Remaining work
+
+- Configurable password policy/history.
 - Recovery hardening, suspicious-login signals, and risk-based step-up authentication.
 - Browser-level verification of the global sign-out flow and cross-instance PostgreSQL behavior.
 

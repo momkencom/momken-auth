@@ -8,6 +8,7 @@
 - MFA-enabled password sign-in returns a short-lived five-minute challenge and does not issue an authenticated session until MFA succeeds.
 - One-time TOTP step replay prevention.
 - Ten high-entropy recovery codes are generated at enrollment, shown once, stored as SHA-256 digests, and individually consumed.
+- TOTP can be disabled only after current-password and second-factor verification; recovery-code regeneration invalidates the previous set and returns the new set once.
 - Password reset revokes active sessions and pending MFA challenges.
 - Authenticated TOTP status, enrollment, and confirmation endpoints.
 - Audit events for enrollment start, MFA enablement, challenge creation, successful second-factor sign-in, and failed MFA attempts.
@@ -17,6 +18,8 @@
 - `GET /v1/auth/mfa/totp/status`
 - `POST /v1/auth/mfa/totp/enroll`
 - `POST /v1/auth/mfa/totp/confirm`
+- `POST /v1/auth/mfa/totp/disable`
+- `POST /v1/auth/mfa/totp/recovery-codes/regenerate`
 - `POST /v1/auth/mfa/totp/challenge`
 
 ## Operational requirements
@@ -27,8 +30,6 @@
 - Enforce HTTPS at the reverse proxy in production.
 
 ## Not yet implemented
-- MFA disablement and recovery-code regeneration flows.
-- WebAuthn/passkeys and hardware security keys.
-- Adaptive risk-based authentication, per-account challenge lockout, and distributed rate limiting (the current Nest throttler is process-local).
+- Adaptive risk-based authentication and per-account challenge lockout improvements.
 - User session/device inventory and remote session revocation UI.
 - Independent security review and external authenticator interoperability matrix.

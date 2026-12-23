@@ -16,7 +16,10 @@ import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
 import { base32Encode, verifyTotp } from './totp.js';
 import { decryptSecret, encryptSecret } from './secret-vault.js';
-import { resolveSessionPolicy } from './session-policy.js';
+import {
+  enforceConcurrentSessionLimit,
+  resolveSessionPolicy,
+} from './session-policy.js';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
@@ -508,6 +511,13 @@ export class AuthService {
           throw new UnauthorizedException(
             'MFA challenge has already been used',
           );
+        await enforceConcurrentSessionLimit(
+          query,
+          challenge.principal_id,
+          now,
+          resolveSessionPolicy().maxConcurrentSessions,
+          resolveSessionPolicy().idleTimeoutMs,
+        );
         await query(
           'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [
@@ -556,6 +566,13 @@ export class AuthService {
     const now = Date.now();
     const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
     await this.database.transaction(async (query) => {
+      await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        now,
+        resolveSessionPolicy().maxConcurrentSessions,
+        resolveSessionPolicy().idleTimeoutMs,
+      );
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [randomUUID(), principalId, digest(token), expiresAt, now, now],
@@ -1560,6 +1577,13 @@ export class AuthService {
       if (consumed.rowCount !== 1) {
         throw new UnauthorizedException('QR sign-in session already consumed');
       }
+      await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        now,
+        resolveSessionPolicy().maxConcurrentSessions,
+        resolveSessionPolicy().idleTimeoutMs,
+      );
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [

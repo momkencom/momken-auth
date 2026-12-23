@@ -25,11 +25,13 @@ describe('AuthService', () => {
   const oldNodeEnv = process.env.NODE_ENV;
   const oldDatabaseUrl = process.env.DATABASE_URL;
   const oldEncryptionKey = process.env.AUTH_ENCRYPTION_KEY;
+  const oldMaxConcurrentSessions = process.env.AUTH_SESSION_MAX_CONCURRENT;
 
   beforeEach(async () => {
     process.env.NODE_ENV = 'test';
     process.env.DATABASE_URL = './.tmp/auth-service.sqlite';
     process.env.AUTH_ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
+    delete process.env.AUTH_SESSION_MAX_CONCURRENT;
     database = new DatabaseService();
     await database.onModuleInit();
     await database.applySqliteMigrations();
@@ -46,6 +48,9 @@ describe('AuthService', () => {
     else process.env.DATABASE_URL = oldDatabaseUrl;
     if (oldEncryptionKey === undefined) delete process.env.AUTH_ENCRYPTION_KEY;
     else process.env.AUTH_ENCRYPTION_KEY = oldEncryptionKey;
+    if (oldMaxConcurrentSessions === undefined)
+      delete process.env.AUTH_SESSION_MAX_CONCURRENT;
+    else process.env.AUTH_SESSION_MAX_CONCURRENT = oldMaxConcurrentSessions;
   });
 
   it('registers a normalized email identity without storing the password in plaintext', async () => {
@@ -181,6 +186,85 @@ describe('AuthService', () => {
       'SELECT token_hash FROM auth_sessions',
     );
     expect(stored.rows[0]?.token_hash).not.toBe(session.token);
+  });
+
+  it('revokes the oldest session when the configured concurrent-session limit is reached', async () => {
+    process.env.AUTH_SESSION_MAX_CONCURRENT = '1';
+    await auth.register({
+      email: 'session-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+
+    const first = await auth.login({
+      email: 'session-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    const second = await auth.login({
+      email: 'session-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (first.kind !== 'session' || second.kind !== 'session')
+      throw new Error('Expected password sessions');
+
+    await expect(auth.authenticateSession(first.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    await expect(auth.authenticateSession(second.token)).resolves.toMatchObject(
+      {
+        principalId: second.principalId,
+      },
+    );
+    const audit = await database.query<{ metadata_json: string }>(
+      "SELECT metadata_json FROM audit_events WHERE event_type = 'auth.concurrent_session_limit'",
+    );
+    expect(JSON.parse(audit.rows[0]!.metadata_json)).toMatchObject({
+      limit: 1,
+      revokedCount: 1,
+    });
+  });
+
+  it('does not count idle-expired sessions against the concurrent-session cap', async () => {
+    process.env.AUTH_SESSION_MAX_CONCURRENT = '1';
+    await auth.register({
+      email: 'idle-cap@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const first = await auth.login({
+      email: 'idle-cap@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (first.kind !== 'session')
+      throw new Error('Expected a password session');
+    await database.query(
+      'UPDATE auth_sessions SET last_activity_at = ? WHERE token_hash = ?',
+      [
+        Date.now() - 31 * 60 * 1000,
+        createHash('sha256').update(first.token).digest('hex'),
+      ],
+    );
+
+    const second = await auth.login({
+      email: 'idle-cap@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (second.kind !== 'session')
+      throw new Error('Expected a password session');
+    const stale = await database.query<{ revoked_at: number | null }>(
+      'SELECT revoked_at FROM auth_sessions WHERE token_hash = ?',
+      [createHash('sha256').update(first.token).digest('hex')],
+    );
+    expect(stale.rows[0]?.revoked_at).toBeNull();
+    await expect(auth.authenticateSession(first.token)).rejects.toThrow(
+      'Invalid session',
+    );
   });
 
   it('expires an idle session and refreshes activity for an active session', async () => {
@@ -528,10 +612,9 @@ describe('AuthService', () => {
     expect(listed.sessions[0]?.current).toBe(true);
     expect(listed.sessions[0]?.lastActivityAt).toBeInstanceOf(Date);
 
-    await database.query(
-      "UPDATE principals SET role = 'admin' WHERE id = ?",
-      [session.principalId],
-    );
+    await database.query("UPDATE principals SET role = 'admin' WHERE id = ?", [
+      session.principalId,
+    ]);
     await database.query(
       "INSERT INTO security_policies (id, require_admin_strong_auth, updated_by_principal_id, updated_at) VALUES ('default', 1, ?, ?)",
       [session.principalId, Date.now()],

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -28,9 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ConsoleShell } from '@/components/console/console-shell';
 import { LocaleToggle } from '@/components/console/locale-toggle';
-import { QrCodeDisplay } from '@/components/console/qr-code-display';
 import { SsoButtons } from '@/components/console/sso-buttons';
 import { ThemeToggle } from '@/components/console/theme-toggle';
 import { useI18n } from '@/components/console/i18n-provider';
@@ -46,6 +45,37 @@ import {
   isWebAuthnSupported,
   PasskeyClientError,
 } from '@/lib/webauthn';
+
+const ConsoleShell = dynamic(
+  () =>
+    import('@/components/console/console-shell').then((m) => m.ConsoleShell),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-screen items-center justify-center bg-background p-8">
+        <div className="w-full max-w-4xl space-y-4">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-4 w-80" />
+          <div className="grid gap-4 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+          </div>
+        </div>
+      </div>
+    ),
+  },
+);
+
+const QrCodeDisplay = dynamic(
+  () =>
+    import('@/components/console/qr-code-display').then((m) => m.QrCodeDisplay),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="size-48 rounded-2xl" />,
+  },
+);
 
 type GateState =
   | { status: 'checking' }

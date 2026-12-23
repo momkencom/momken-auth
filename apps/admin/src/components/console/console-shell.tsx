@@ -31,17 +31,9 @@ import {
 import { LocaleToggle } from '@/components/console/locale-toggle';
 import { ThemeToggle } from '@/components/console/theme-toggle';
 import { useI18n } from '@/components/console/i18n-provider';
-import {
-  OverviewView,
-  type ConsoleSection,
-} from '@/components/console/overview-view';
-import { PrincipalsView } from '@/components/console/principals-view';
-import { ClientsView } from '@/components/console/clients-view';
-import { GrantsView } from '@/components/console/grants-view';
-import { SigningKeysView } from '@/components/console/signing-keys-view';
-import { AuditEventsView } from '@/components/console/audit-events-view';
-import { McpView } from '@/components/console/mcp-view';
-import { SecurityView } from '@/components/console/security-view';
+import dynamic from 'next/dynamic';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { ConsoleSection } from '@/components/console/overview-view';
 import {
   api,
   ApiError,
@@ -61,6 +53,65 @@ import {
   type SigningKey,
   type TotpStatus,
 } from '@/lib/api';
+
+function ViewLoadingFallback() {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+      </div>
+      <Skeleton className="h-64 w-full rounded-xl" />
+    </div>
+  );
+}
+
+const OverviewView = dynamic(
+  () =>
+    import('@/components/console/overview-view').then((m) => m.OverviewView),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const PrincipalsView = dynamic(
+  () =>
+    import('@/components/console/principals-view').then(
+      (m) => m.PrincipalsView,
+    ),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const ClientsView = dynamic(
+  () =>
+    import('@/components/console/clients-view').then((m) => m.ClientsView),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const GrantsView = dynamic(
+  () => import('@/components/console/grants-view').then((m) => m.GrantsView),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const SigningKeysView = dynamic(
+  () =>
+    import('@/components/console/signing-keys-view').then(
+      (m) => m.SigningKeysView,
+    ),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const AuditEventsView = dynamic(
+  () =>
+    import('@/components/console/audit-events-view').then(
+      (m) => m.AuditEventsView,
+    ),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const McpView = dynamic(
+  () => import('@/components/console/mcp-view').then((m) => m.McpView),
+  { ssr: false, loading: ViewLoadingFallback },
+);
+const SecurityView = dynamic(
+  () =>
+    import('@/components/console/security-view').then((m) => m.SecurityView),
+  { ssr: false, loading: ViewLoadingFallback },
+);
 
 interface ConsoleShellProps {
   profile: PrincipalProfile;

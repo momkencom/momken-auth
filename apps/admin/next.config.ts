@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: false,
   },
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@base-ui/react'],
+  },
 };
 
 export default nextConfig;

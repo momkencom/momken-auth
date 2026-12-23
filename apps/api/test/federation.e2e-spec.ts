@@ -211,5 +211,43 @@ describe('Federation SSO API (e2e)', () => {
       .get('/v1/admin/federation/providers')
       .set('Cookie', ssoCookie)
       .expect(403);
+
+    // Admin can inspect diagnostics and mint a live test-link URL
+    const diagRes = await request(app.getHttpServer())
+      .get('/v1/admin/federation/providers/google/diagnostics')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(diagRes.body.provider).toBe('google');
+    expect(diagRes.body.configured).toBe(true);
+    expect(diagRes.body.linkedPrincipalCount).toBe(1);
+    expect(diagRes.body.previewAuthorizeUrl).toContain('google-e2e-client-id');
+
+    const testUrlRes = await request(app.getHttpServer())
+      .post('/v1/admin/federation/providers/google/test-url')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(testUrlRes.body.url).toContain('accounts.google.com');
+
+    // Admin sees linked externalIdentities in principal detail and enforces lockout guard on unlink
+    const principalsRes = await request(app.getHttpServer())
+      .get('/v1/admin/principals')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    const ssoPrincipal = (
+      principalsRes.body.principals as Array<{ id: string; email: string | null }>
+    ).find((p) => p.email === 'sso-user@example.com');
+    expect(ssoPrincipal).toBeTruthy();
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/v1/admin/principals/${ssoPrincipal!.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(detailRes.body.externalIdentities).toHaveLength(1);
+    expect(detailRes.body.externalIdentities[0].provider).toBe('google');
+
+    await request(app.getHttpServer())
+      .delete(`/v1/admin/principals/${ssoPrincipal!.id}/identities/google`)
+      .set('Cookie', adminCookie)
+      .expect(409);
   });
 });

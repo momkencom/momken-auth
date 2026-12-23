@@ -258,6 +258,13 @@ export interface Translations {
     passkeysCountLabel: string;
     passkeysSectionLabel: string;
     noPasskeysForPrincipal: string;
+    ssoSectionLabel: string;
+    noSsoForPrincipal: string;
+    unlinkSsoButton: string;
+    unlinkSsoTitle: (provider: string) => string;
+    unlinkSsoDescription: string;
+    unlinkSsoConfirm: string;
+    unlinkedSsoToast: (provider: string) => string;
     revokePasskeyButton: string;
     revokePasskeyConfirmTitle: string;
     revokePasskeyConfirmDesc: (name: string) => string;
@@ -592,6 +599,31 @@ export interface Translations {
       confirmDisconnect: string;
       linkedSincePrefix: string;
       lastUsedPrefix: string;
+      autoLinkedToast: (provider: string) => string;
+      diagnosticsButton: string;
+      diagnosticsTitle: (provider: string) => string;
+      diagnosticsDescription: string;
+      diagnosticsLoading: string;
+      diagnosticsFailed: string;
+      diagnosticsChecksTitle: string;
+      diagnosticsMetricsLinked: string;
+      diagnosticsMetricsLogins: string;
+      diagnosticsMetricsDenied: string;
+      diagnosticsProtocolTitle: string;
+      diagnosticsAuthorizeEndpoint: string;
+      diagnosticsTokenEndpoint: string;
+      diagnosticsScopesLabel: string;
+      diagnosticsPkceLabel: string;
+      diagnosticsPkceEnabled: string;
+      diagnosticsPkceOptional: string;
+      diagnosticsPreviewTitle: string;
+      diagnosticsPreviewCopyLabel: string;
+      diagnosticsParamsTitle: string;
+      diagnosticsNoClientId: string;
+      launchTestButton: string;
+      testingButton: string;
+      testSuccessToast: (provider: string) => string;
+      testDisabledHint: string;
     };
     enrollDialog: {
       step1Title: string;
@@ -1288,6 +1320,14 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       passkeysCountLabel: 'Registered Passkeys',
       passkeysSectionLabel: 'Passkeys',
       noPasskeysForPrincipal: 'No passkeys registered for this principal.',
+      ssoSectionLabel: 'Connected SSO identities',
+      noSsoForPrincipal: 'No upstream SSO accounts linked.',
+      unlinkSsoButton: 'Disconnect',
+      unlinkSsoTitle: (provider) => `Disconnect ${provider}?`,
+      unlinkSsoDescription:
+        'This principal will no longer be able to sign in with this external SSO account until linked again. They must retain a password, passkey, or another provider.',
+      unlinkSsoConfirm: 'Disconnect',
+      unlinkedSsoToast: (provider) => `Disconnected ${provider} identity`,
       revokePasskeyButton: 'Revoke',
       revokePasskeyConfirmTitle: 'Revoke user passkey?',
       revokePasskeyConfirmDesc: (name) =>
@@ -1662,6 +1702,36 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         confirmDisconnect: 'Disconnect',
         linkedSincePrefix: 'Linked',
         lastUsedPrefix: 'Last used',
+        autoLinkedToast: (provider) =>
+          `${provider} has been linked to your existing verified account.`,
+        diagnosticsButton: 'Diagnostics & Test',
+        diagnosticsTitle: (provider) => `${provider} SSO Diagnostics`,
+        diagnosticsDescription:
+          'Verify provider readiness, inspect exact OAuth parameters, and launch a live link test.',
+        diagnosticsLoading: 'Running configuration diagnostics…',
+        diagnosticsFailed: 'Failed to load SSO diagnostics',
+        diagnosticsChecksTitle: 'Readiness checks',
+        diagnosticsMetricsLinked: 'Linked accounts',
+        diagnosticsMetricsLogins: 'Sign-ins (24h)',
+        diagnosticsMetricsDenied: 'Denied (24h)',
+        diagnosticsProtocolTitle: 'Protocol endpoints',
+        diagnosticsAuthorizeEndpoint: 'Authorize URL',
+        diagnosticsTokenEndpoint: 'Token URL',
+        diagnosticsScopesLabel: 'Scopes',
+        diagnosticsPkceLabel: 'PKCE',
+        diagnosticsPkceEnabled: 'Required (S256)',
+        diagnosticsPkceOptional: 'State + secret only',
+        diagnosticsPreviewTitle: 'Preview authorize URL',
+        diagnosticsPreviewCopyLabel: 'Preview authorize URL',
+        diagnosticsParamsTitle: 'Authorize query parameters',
+        diagnosticsNoClientId:
+          'Enter and save a Client ID to preview the authorize URL and parameters.',
+        launchTestButton: 'Launch live link test',
+        testingButton: 'Opening popup…',
+        testSuccessToast: (provider) =>
+          `Live ${provider} link test succeeded`,
+        testDisabledHint:
+          'Enable and save both Client ID and Client Secret to run a live popup test.',
       },
       enrollDialog: {
         step1Title: 'Enroll Authenticator App',
@@ -2402,6 +2472,14 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       passkeysCountLabel: 'مفاتيح المرور المسجلة',
       passkeysSectionLabel: 'مفاتيح المرور',
       noPasskeysForPrincipal: 'لا توجد مفاتيح مرور مسجلة لهذا الحساب.',
+      ssoSectionLabel: 'حسابات SSO المرتبطة',
+      noSsoForPrincipal: 'لا توجد حسابات تسجيل دخول موحّد مرتبطة.',
+      unlinkSsoButton: 'فصل الربط',
+      unlinkSsoTitle: (provider) => `فصل حساب ${provider}؟`,
+      unlinkSsoDescription:
+        'لن يتمكن هذا المستخدم من تسجيل الدخول عبر هذا المزوّد الخارجي حتى يُعاد ربطه. يجب أن يظل لديه كلمة مرور أو مفتاح مرور أو مزوّد آخر.',
+      unlinkSsoConfirm: 'فصل الربط',
+      unlinkedSsoToast: (provider) => `تم فصل حساب ${provider}`,
       revokePasskeyButton: 'إبطال',
       revokePasskeyConfirmTitle: 'هل تريد إبطال مفتاح مرور المستخدم؟',
       revokePasskeyConfirmDesc: (name) =>
@@ -2774,6 +2852,35 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         confirmDisconnect: 'فصل الربط',
         linkedSincePrefix: 'تاريخ الربط',
         lastUsedPrefix: 'آخر استخدام',
+        autoLinkedToast: (provider) =>
+          `تم ربط حساب ${provider} بحسابك الموثّق الحالي.`,
+        diagnosticsButton: 'التشخيص والاختبار',
+        diagnosticsTitle: (provider) => `تشخيص SSO — ${provider}`,
+        diagnosticsDescription:
+          'تحقق من جاهزية المزوّد، وراجع معاملات OAuth الدقيقة، وشغّل اختبار ربط مباشر.',
+        diagnosticsLoading: 'جارٍ فحص إعدادات المزوّد…',
+        diagnosticsFailed: 'تعذر تحميل تشخيص SSO',
+        diagnosticsChecksTitle: 'فحوصات الجاهزية',
+        diagnosticsMetricsLinked: 'الحسابات المرتبطة',
+        diagnosticsMetricsLogins: 'عمليات الدخول (24س)',
+        diagnosticsMetricsDenied: 'المحاولات المرفوضة (24س)',
+        diagnosticsProtocolTitle: 'نقاط البروتوكول',
+        diagnosticsAuthorizeEndpoint: 'رابط التفويض',
+        diagnosticsTokenEndpoint: 'رابط الرمز',
+        diagnosticsScopesLabel: 'النطاقات',
+        diagnosticsPkceLabel: 'PKCE',
+        diagnosticsPkceEnabled: 'إلزامي (S256)',
+        diagnosticsPkceOptional: 'State والسر فقط',
+        diagnosticsPreviewTitle: 'معاينة رابط التفويض',
+        diagnosticsPreviewCopyLabel: 'رابط التفويض',
+        diagnosticsParamsTitle: 'معاملات استعلام التفويض',
+        diagnosticsNoClientId:
+          'أدخل Client ID واحفظه لمعاينة رابط التفويض ومعاملاته.',
+        launchTestButton: 'تشغيل اختبار ربط مباشر',
+        testingButton: 'جارٍ فتح النافذة…',
+        testSuccessToast: (provider) => `نجح اختبار ربط ${provider}`,
+        testDisabledHint:
+          'فعّل المزوّد واحفظ Client ID و Client Secret لتشغيل الاختبار المباشر.',
       },
       enrollDialog: {
         step1Title: 'ربط تطبيق المصادقة',

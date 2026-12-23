@@ -380,4 +380,103 @@ describe('FederationService', () => {
       }),
     ).rejects.toThrow('Unable to verify identity with upstream provider');
   });
+
+  it('sets autoLinked flag and writes federation.auto_linked audit event when matching a verified existing email', async () => {
+    const existingId = await seedPrincipal('alice@example.com', {
+      verified: true,
+      withPassword: true,
+    });
+    await service.updateAdminProvider(existingId, 'google', {
+      enabled: true,
+      clientId: 'g-cid',
+      clientSecret: 'g-secret',
+    });
+
+    const flow = await service.beginAuthorization('google', 'login');
+    const result = await service.handleCallback({
+      code: 'auto-link-code',
+      state: new URL(flow.url).searchParams.get('state')!,
+      cookieNonce: flow.nonce,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.intent).toBe('login');
+    if (result.intent === 'login') {
+      expect(result.autoLinked).toBe(true);
+    }
+
+    const audit = await database.query<{ event_type: string; actor_principal_id: string }>(
+      "SELECT event_type, actor_principal_id FROM audit_events WHERE event_type = 'federation.auto_linked'",
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]?.actor_principal_id).toBe(existingId);
+  });
+
+  it('returns readiness diagnostics, preview authorize URL, and handles admin test-link + admin unlink lockout guard', async () => {
+    const adminId = await seedPrincipal('admin@example.com', {
+      verified: true,
+      withPassword: true,
+    });
+    const ssoOnlyId = await seedPrincipal('sso-only@example.com', {
+      verified: true,
+      withPassword: false,
+    });
+    await service.updateAdminProvider(adminId, 'google', {
+      enabled: true,
+      clientId: 'g-diag-id',
+      clientSecret: 'g-diag-secret',
+      allowedDomains: ['example.com'],
+    });
+
+    const diag = await service.getProviderDiagnostics('google');
+    expect(diag.provider).toBe('google');
+    expect(diag.configured).toBe(true);
+    expect(diag.pkceRequired).toBe(true);
+    expect(diag.scopes).toEqual(['openid', 'email', 'profile']);
+    expect(diag.previewAuthorizeUrl).toContain('accounts.google.com');
+    expect(diag.previewParams.some((p) => p.key === 'redirect_uri')).toBe(true);
+    expect(diag.checks.find((c) => c.id === 'client_id')?.status).toBe('pass');
+    expect(diag.checks.find((c) => c.id === 'domain_allowlist')?.status).toBe('pass');
+
+    const testLink = await service.beginAdminTestLink(adminId, 'google');
+    expect(testLink.url).toContain('g-diag-id');
+    const testAudit = await database.query<{ event_type: string }>(
+      "SELECT event_type FROM audit_events WHERE event_type = 'federation.test_initiated'",
+    );
+    expect(testAudit.rows).toHaveLength(1);
+
+    // Link google to sso-only user directly
+    await database.query(
+      'INSERT INTO external_identities (id, principal_id, provider, provider_user_id, email, display_name, linked_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        randomUUID(),
+        ssoOnlyId,
+        'google',
+        'sub-sso-only',
+        'sso-only@example.com',
+        'SSO Only',
+        Date.now(),
+        Date.now(),
+      ],
+    );
+    await expect(
+      service.adminUnlinkIdentity(adminId, ssoOnlyId, 'google'),
+    ).rejects.toThrow('Principal must keep a password');
+
+    // Give sso-only user a password then admin unlink succeeds
+    await database.query(
+      'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [randomUUID(), ssoOnlyId, 'password', 'pw-hash', Date.now(), Date.now()],
+    );
+    const unlinked = await service.adminUnlinkIdentity(
+      adminId,
+      ssoOnlyId,
+      'google',
+    );
+    expect(unlinked).toEqual({ unlinked: true, provider: 'google' });
+    const unlinkAudit = await database.query<{ event_type: string }>(
+      "SELECT event_type FROM audit_events WHERE event_type = 'admin.federation_unlinked'",
+    );
+    expect(unlinkAudit.rows).toHaveLength(1);
+  });
 });

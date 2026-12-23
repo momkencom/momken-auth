@@ -10,8 +10,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { CookieOptions, Response } from 'express';
 import { AdminGuard, type AuthenticatedRequest } from '../auth/admin.guard.js';
 import {
   CreateClientDto,
@@ -22,6 +24,7 @@ import {
   UpdateSecurityPolicyDto,
 } from './admin.dto.js';
 import { AdminService } from './admin.service.js';
+import { OAUTH_STATE_COOKIE } from '../federation/federation.controller.js';
 import { UpdateFederationProviderDto } from '../federation/federation.dto.js';
 import { FederationService } from '../federation/federation.service.js';
 
@@ -127,6 +130,19 @@ export class AdminController {
     );
   }
 
+  @Delete('principals/:principalId/identities/:provider')
+  unlinkPrincipalIdentity(
+    @Req() request: AuthenticatedRequest,
+    @Param('principalId') principalId: string,
+    @Param('provider') provider: string,
+  ) {
+    return this.federation.adminUnlinkIdentity(
+      request.principal!.principalId,
+      principalId,
+      provider,
+    );
+  }
+
   @Get('security-policy')
   getSecurityPolicy() {
     return this.admin.getSecurityPolicy();
@@ -146,6 +162,44 @@ export class AdminController {
   @Get('federation/providers')
   listFederationProviders() {
     return this.federation.listAdminProviders();
+  }
+
+  @Get('federation/providers/:provider/diagnostics')
+  getFederationProviderDiagnostics(@Param('provider') provider: string) {
+    return this.federation.getProviderDiagnostics(provider);
+  }
+
+  @Post('federation/providers/:provider/test-url')
+  @HttpCode(HttpStatus.OK)
+  async beginFederationTestLink(
+    @Req() request: AuthenticatedRequest,
+    @Param('provider') provider: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.federation.beginAdminTestLink(
+      request.principal!.principalId,
+      provider,
+    );
+    const forwardedProto = request.headers['x-forwarded-proto'];
+    const proto = Array.isArray(forwardedProto)
+      ? forwardedProto[0]
+      : forwardedProto;
+    const isHttps =
+      request.secure ||
+      proto?.split(',')[0]?.trim().toLowerCase() === 'https' ||
+      (typeof request.headers.origin === 'string' &&
+        request.headers.origin.startsWith('https://')) ||
+      process.env.NODE_ENV === 'production';
+
+    const cookieOptions: CookieOptions = {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: isHttps ? 'none' : 'lax',
+      path: '/auth/callback',
+      expires: result.expiresAt,
+    };
+    response.cookie(OAUTH_STATE_COOKIE, result.nonce, cookieOptions);
+    return { url: result.url, expiresAt: result.expiresAt.toISOString() };
   }
 
   @Patch('federation/providers/:provider')

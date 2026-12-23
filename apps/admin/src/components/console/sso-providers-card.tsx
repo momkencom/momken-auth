@@ -1,7 +1,17 @@
 'use client';
 
 import * as React from 'react';
-import { GitBranch, Globe, KeyRound } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  GitBranch,
+  Globe,
+  KeyRound,
+  Loader2,
+  Stethoscope,
+  XCircle,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +21,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -22,6 +40,7 @@ import {
   ApiError,
   type AdminFederationProvider,
   type AdminFederationProvidersResponse,
+  type FederationProviderDiagnostics,
   type FederationProviderKey,
 } from '@/lib/api';
 
@@ -58,6 +77,24 @@ export function SsoProvidersCard({
   >({});
   const [savingProvider, setSavingProvider] =
     React.useState<FederationProviderKey | null>(null);
+  const [diagProvider, setDiagProvider] =
+    React.useState<FederationProviderKey | null>(null);
+  const [diagLoading, setDiagLoading] = React.useState(false);
+  const [diagnostics, setDiagnostics] =
+    React.useState<FederationProviderDiagnostics | null>(null);
+  const [testingProvider, setTestingProvider] =
+    React.useState<FederationProviderKey | null>(null);
+  const popupRef = React.useRef<Window | null>(null);
+  const pollTimerRef = React.useRef<number | null>(null);
+  const onRefreshRef = React.useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+
+  const stopPolling = React.useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!federationConfig) return;
@@ -67,6 +104,97 @@ export function SsoProvidersCard({
     }
     setDrafts(next);
   }, [federationConfig]);
+
+  const loadDiagnostics = React.useCallback(
+    async (provider: FederationProviderKey) => {
+      setDiagLoading(true);
+      try {
+        const result = await api.getAdminFederationDiagnostics(provider);
+        setDiagnostics(result);
+      } catch (error) {
+        toast.error(
+          error instanceof ApiError
+            ? error.message
+            : t.security.sso.diagnosticsFailed,
+        );
+        setDiagnostics(null);
+      } finally {
+        setDiagLoading(false);
+      }
+    },
+    [t.security.sso.diagnosticsFailed],
+  );
+
+  React.useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (!popupRef.current || event.source !== popupRef.current) return;
+      const data = event.data as { type?: string; error?: string } | null;
+      if (data?.type === 'OAUTH_AUTH_SUCCESS') {
+        stopPolling();
+        const tested = testingProvider;
+        popupRef.current = null;
+        setTestingProvider(null);
+        if (tested) {
+          const label =
+            tested === 'google'
+              ? t.security.sso.googleLabel
+              : t.security.sso.githubLabel;
+          toast.success(t.security.sso.testSuccessToast(label));
+          void loadDiagnostics(tested);
+        }
+        void onRefreshRef.current();
+      } else if (data?.type === 'OAUTH_AUTH_ERROR') {
+        stopPolling();
+        popupRef.current = null;
+        setTestingProvider(null);
+        toast.error(data.error || t.security.sso.authFailed);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      stopPolling();
+    };
+  }, [loadDiagnostics, stopPolling, t.security.sso, testingProvider]);
+
+  function openDiagnostics(provider: FederationProviderKey) {
+    setDiagProvider(provider);
+    setDiagnostics(null);
+    void loadDiagnostics(provider);
+  }
+
+  async function handleLaunchTestLink(provider: FederationProviderKey) {
+    setTestingProvider(provider);
+    try {
+      const { url } = await api.beginAdminFederationTestLink(provider);
+      const popup = window.open(
+        url,
+        'momken_sso_diag_popup',
+        'width=600,height=700',
+      );
+      if (!popup) {
+        setTestingProvider(null);
+        toast.error(t.security.sso.popupBlocked);
+        return;
+      }
+      popupRef.current = popup;
+      stopPolling();
+      pollTimerRef.current = window.setInterval(() => {
+        if (!popup.closed) return;
+        stopPolling();
+        popupRef.current = null;
+        setTestingProvider(null);
+        void loadDiagnostics(provider);
+        void onRefreshRef.current();
+      }, 500);
+    } catch (error) {
+      setTestingProvider(null);
+      toast.error(
+        error instanceof ApiError ? error.message : t.security.sso.authFailed,
+      );
+    }
+  }
 
   function updateDraft(
     provider: FederationProviderKey,
@@ -328,29 +456,41 @@ export function SsoProvidersCard({
                     </div>
                   </div>
 
-                  <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-1">
-                    {providerConfig.secretSource === 'database' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={isSaving}
-                        className="text-xs text-muted-foreground hover:text-destructive"
-                        onClick={() => void handleClearSecret(key)}
-                      >
-                        {t.security.sso.clearSecretButton}
-                      </Button>
-                    )}
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
                     <Button
                       type="button"
+                      variant="outline"
                       size="sm"
                       disabled={isSaving}
-                      onClick={() => void handleSave(key)}
+                      onClick={() => openDiagnostics(key)}
                     >
-                      {isSaving
-                        ? t.security.sso.savingButton
-                        : t.security.sso.saveButton}
+                      <Stethoscope className="size-3.5" />
+                      <span>{t.security.sso.diagnosticsButton}</span>
                     </Button>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {providerConfig.secretSource === 'database' && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={isSaving}
+                          className="text-xs text-muted-foreground hover:text-destructive"
+                          onClick={() => void handleClearSecret(key)}
+                        >
+                          {t.security.sso.clearSecretButton}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={() => void handleSave(key)}
+                      >
+                        {isSaving
+                          ? t.security.sso.savingButton
+                          : t.security.sso.saveButton}
+                      </Button>
+                    </div>
                   </div>
                 </div>
               );
@@ -358,6 +498,255 @@ export function SsoProvidersCard({
           </div>
         )}
       </CardContent>
+
+      <Dialog
+        open={diagProvider !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDiagProvider(null);
+            setDiagnostics(null);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] w-full overflow-x-hidden overflow-y-auto sm:max-w-2xl">
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="flex min-w-0 items-center gap-2">
+              <Stethoscope className="size-4 shrink-0" />
+              <span className="truncate">
+                {diagProvider
+                  ? t.security.sso.diagnosticsTitle(
+                      diagProvider === 'google'
+                        ? t.security.sso.googleLabel
+                        : t.security.sso.githubLabel,
+                    )
+                  : ''}
+              </span>
+            </DialogTitle>
+            <DialogDescription>
+              {t.security.sso.diagnosticsDescription}
+            </DialogDescription>
+          </DialogHeader>
+
+          {diagLoading && !diagnostics ? (
+            <div className="space-y-3 py-2">
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-32 w-full rounded-xl" />
+              <Skeleton className="h-24 w-full rounded-xl" />
+              <p className="text-center text-xs text-muted-foreground">
+                {t.security.sso.diagnosticsLoading}
+              </p>
+            </div>
+          ) : diagnostics ? (
+            <div className="min-w-0 space-y-5 text-xs">
+              <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-border bg-border">
+                <div className="bg-background px-3.5 py-3">
+                  <div className="text-[11px] text-muted-foreground">
+                    {t.security.sso.diagnosticsMetricsLinked}
+                  </div>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
+                    {diagnostics.linkedPrincipalCount}
+                  </div>
+                </div>
+                <div className="bg-background px-3.5 py-3">
+                  <div className="text-[11px] text-muted-foreground">
+                    {t.security.sso.diagnosticsMetricsLogins}
+                  </div>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
+                    {diagnostics.recentLogins24h}
+                  </div>
+                </div>
+                <div className="bg-background px-3.5 py-3">
+                  <div className="text-[11px] text-muted-foreground">
+                    {t.security.sso.diagnosticsMetricsDenied}
+                  </div>
+                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
+                    {diagnostics.recentDenied24h}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-medium text-foreground">
+                  {t.security.sso.diagnosticsChecksTitle}
+                </div>
+                <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                  {diagnostics.checks.map((check) => (
+                    <div
+                      key={check.id}
+                      className="flex items-start justify-between gap-3 py-2.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-medium text-foreground">
+                          {check.label}
+                        </div>
+                        <div className="break-words text-[11px] text-muted-foreground">
+                          {check.detail}
+                        </div>
+                      </div>
+                      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-foreground">
+                        {check.status === 'pass' ? (
+                          <CheckCircle2 className="size-3.5 text-brand-accent" />
+                        ) : check.status === 'warn' ? (
+                          <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
+                        ) : (
+                          <XCircle className="size-3.5 text-destructive" />
+                        )}
+                        <span className="capitalize">{check.status}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-medium text-foreground">
+                  {t.security.sso.diagnosticsProtocolTitle}
+                </div>
+                <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t.security.sso.diagnosticsAuthorizeEndpoint}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="min-w-0 truncate font-mono text-[11px] text-foreground"
+                    >
+                      {diagnostics.authorizeEndpoint}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t.security.sso.diagnosticsTokenEndpoint}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="min-w-0 truncate font-mono text-[11px] text-foreground"
+                    >
+                      {diagnostics.tokenEndpoint}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t.security.sso.diagnosticsScopesLabel}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="font-mono text-[11px] text-foreground"
+                    >
+                      {diagnostics.scopes.join(' · ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <span className="shrink-0 text-muted-foreground">
+                      {t.security.sso.diagnosticsPkceLabel}
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {diagnostics.pkceRequired
+                        ? t.security.sso.diagnosticsPkceEnabled
+                        : t.security.sso.diagnosticsPkceOptional}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="min-w-0 space-y-2">
+                <div className="font-medium text-foreground">
+                  {t.security.sso.diagnosticsPreviewTitle}
+                </div>
+                {diagnostics.previewAuthorizeUrl ? (
+                  <>
+                    <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-surface-subtle px-3 py-2">
+                      <code
+                        dir="ltr"
+                        className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground"
+                      >
+                        {diagnostics.previewAuthorizeUrl}
+                      </code>
+                      <CopyButton
+                        value={diagnostics.previewAuthorizeUrl}
+                        label={t.security.sso.diagnosticsPreviewCopyLabel}
+                        size="xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-[11px] font-medium text-muted-foreground">
+                        {t.security.sso.diagnosticsParamsTitle}
+                      </div>
+                      <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                        {diagnostics.previewParams.map((param) => (
+                          <div
+                            key={param.key}
+                            className="flex items-start justify-between gap-3 py-1.5"
+                          >
+                            <span
+                              dir="ltr"
+                              className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground"
+                            >
+                              {param.key}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="min-w-0 break-all text-end font-mono text-[11px] text-foreground"
+                            >
+                              {param.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-[11px] text-muted-foreground">
+                    {t.security.sso.diagnosticsNoClientId}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+                <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
+                  {diagnostics.enabled && diagnostics.configured
+                    ? t.security.sso.callbackUrlLabel + ': ' + diagnostics.callbackUrl
+                    : t.security.sso.testDisabledHint}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    !diagnostics.enabled ||
+                    !diagnostics.configured ||
+                    testingProvider !== null
+                  }
+                  onClick={() => void handleLaunchTestLink(diagnostics.provider)}
+                >
+                  {testingProvider === diagnostics.provider ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <ExternalLink className="size-3.5" />
+                  )}
+                  <span>
+                    {testingProvider === diagnostics.provider
+                      ? t.security.sso.testingButton
+                      : t.security.sso.launchTestButton}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDiagProvider(null);
+                setDiagnostics(null);
+              }}
+            >
+              {t.common.close}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

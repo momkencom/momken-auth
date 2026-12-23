@@ -224,6 +224,7 @@ export interface PrincipalDetail {
   recoveryCodesRemaining: number;
   passkeysCount: number;
   passkeys: PasskeyCredential[];
+  externalIdentities: LinkedIdentityItem[];
   activeSessionsCount: number;
   activeGrantsCount: number;
   recentEvents: Array<{
@@ -274,6 +275,34 @@ export interface LinkedIdentityItem {
   displayName: string | null;
   linkedAt: string;
   lastUsedAt: string | null;
+}
+
+export interface FederationDiagnosticCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface FederationProviderDiagnostics {
+  provider: FederationProviderKey;
+  enabled: boolean;
+  configured: boolean;
+  clientIdSource: 'database' | 'env' | 'none';
+  secretSource: 'database' | 'env' | 'none';
+  callbackUrl: string;
+  authorizeEndpoint: string;
+  tokenEndpoint: string;
+  scopes: string[];
+  pkceRequired: boolean;
+  allowedDomains: string[];
+  encryptionKeyConfigured: boolean;
+  linkedPrincipalCount: number;
+  recentLogins24h: number;
+  recentDenied24h: number;
+  previewAuthorizeUrl: string | null;
+  previewParams: Array<{ key: string; value: string }>;
+  checks: FederationDiagnosticCheck[];
 }
 
 export interface OidcAuthorizeContext {
@@ -995,6 +1024,33 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(input),
       },
+    );
+  },
+
+  getAdminFederationDiagnostics(
+    provider: FederationProviderKey,
+  ): Promise<FederationProviderDiagnostics> {
+    return request<FederationProviderDiagnostics>(
+      `/v1/admin/federation/providers/${encodeURIComponent(provider)}/diagnostics`,
+    );
+  },
+
+  beginAdminFederationTestLink(
+    provider: FederationProviderKey,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return request<{ url: string; expiresAt: string }>(
+      `/v1/admin/federation/providers/${encodeURIComponent(provider)}/test-url`,
+      { method: 'POST' },
+    );
+  },
+
+  adminUnlinkPrincipalIdentity(
+    principalId: string,
+    provider: string,
+  ): Promise<{ unlinked: true; provider: FederationProviderKey }> {
+    return request<{ unlinked: true; provider: FederationProviderKey }>(
+      `/v1/admin/principals/${encodeURIComponent(principalId)}/identities/${encodeURIComponent(provider)}`,
+      { method: 'DELETE' },
     );
   },
 

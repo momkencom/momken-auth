@@ -761,6 +761,15 @@ export class AdminService {
       createdAt: Date;
       lastUsedAt: Date | null;
     }>;
+    externalIdentities: Array<{
+      id: string;
+      provider: string;
+      providerUserId: string;
+      email: string | null;
+      displayName: string | null;
+      linkedAt: Date;
+      lastUsedAt: Date | null;
+    }>;
     activeSessionsCount: number;
     activeGrantsCount: number;
     recentEvents: Array<{
@@ -795,6 +804,7 @@ export class AdminService {
       mfaRows,
       recoveryRows,
       passkeyRows,
+      externalIdentityRows,
       sessionRows,
       grantRows,
       auditRows,
@@ -816,6 +826,18 @@ export class AdminService {
         last_used_at: number | null;
       }>(
         'SELECT credential_id, name, device_type, backed_up, created_at, last_used_at FROM passkey_credentials WHERE principal_id = ? ORDER BY created_at DESC',
+        [principalId],
+      ),
+      this.database.query<{
+        id: string;
+        provider: string;
+        provider_user_id: string;
+        email: string | null;
+        display_name: string | null;
+        linked_at: number;
+        last_used_at: number | null;
+      }>(
+        'SELECT id, provider, provider_user_id, email, display_name, linked_at, last_used_at FROM external_identities WHERE principal_id = ? ORDER BY linked_at ASC',
         [principalId],
       ),
       this.database.query<{ total: number }>(
@@ -847,6 +869,16 @@ export class AdminService {
       lastUsedAt: row.last_used_at === null ? null : new Date(row.last_used_at),
     }));
 
+    const externalIdentities = externalIdentityRows.rows.map((row) => ({
+      id: row.id,
+      provider: row.provider,
+      providerUserId: row.provider_user_id,
+      email: row.email,
+      displayName: row.display_name,
+      linkedAt: new Date(row.linked_at),
+      lastUsedAt: row.last_used_at === null ? null : new Date(row.last_used_at),
+    }));
+
     return {
       id: principal.id,
       subject: principal.subject,
@@ -861,6 +893,7 @@ export class AdminService {
       recoveryCodesRemaining: Number(recoveryRows.rows[0]?.total ?? 0),
       passkeysCount: passkeys.length,
       passkeys,
+      externalIdentities,
       activeSessionsCount: Number(sessionRows.rows[0]?.total ?? 0),
       activeGrantsCount: Number(grantRows.rows[0]?.total ?? 0),
       recentEvents: auditRows.rows.map((ev) => ({

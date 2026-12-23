@@ -13,7 +13,11 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { decryptSecret, encryptSecret } from '../auth/secret-vault.js';
+import {
+  decryptSecret,
+  encryptSecret,
+  isEncryptionKeyConfigured,
+} from '../auth/secret-vault.js';
 import { resolveSessionPolicy } from '../auth/session-policy.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -81,6 +85,34 @@ export interface LinkedIdentityItem {
   lastUsedAt: string | null;
 }
 
+export interface FederationDiagnosticCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface FederationProviderDiagnostics {
+  provider: FederationProviderKey;
+  enabled: boolean;
+  configured: boolean;
+  clientIdSource: 'database' | 'env' | 'none';
+  secretSource: 'database' | 'env' | 'none';
+  callbackUrl: string;
+  authorizeEndpoint: string;
+  tokenEndpoint: string;
+  scopes: string[];
+  pkceRequired: boolean;
+  allowedDomains: string[];
+  encryptionKeyConfigured: boolean;
+  linkedPrincipalCount: number;
+  recentLogins24h: number;
+  recentDenied24h: number;
+  previewAuthorizeUrl: string | null;
+  previewParams: Array<{ key: string; value: string }>;
+  checks: FederationDiagnosticCheck[];
+}
+
 export type FederationCallbackResult =
   | {
       ok: true;
@@ -88,6 +120,7 @@ export type FederationCallbackResult =
       provider: FederationProviderKey;
       sessionToken: string;
       expiresAt: string;
+      autoLinked: boolean;
     }
   | {
       ok: true;
@@ -321,6 +354,260 @@ export class FederationService {
     return this.toAdminView(provider, updatedRows.rows[0]);
   }
 
+  async getProviderDiagnostics(
+    providerParam: string,
+  ): Promise<FederationProviderDiagnostics> {
+    const provider = this.assertValidProvider(providerParam);
+    const rows = await this.database.query<FederationProviderRow>(
+      'SELECT * FROM federation_providers WHERE provider = ? LIMIT 1',
+      [provider],
+    );
+    const row = rows.rows[0];
+    const effective = this.resolveEffectiveConfig(provider, row);
+    const callbackUrl = resolveFederationCallbackUrl();
+    const encryptionKeyConfigured = isEncryptionKeyConfigured();
+    const since24h = Date.now() - 24 * 60 * 60 * 1000;
+
+    const [linkedRows, loginRows, deniedRows] = await Promise.all([
+      this.database.query<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM external_identities WHERE provider = ?',
+        [provider],
+      ),
+      this.database.query<{ total: number }>(
+        "SELECT COUNT(*) AS total FROM audit_events WHERE event_type = 'federation.login' AND occurred_at >= ?",
+        [since24h],
+      ),
+      this.database.query<{ total: number }>(
+        "SELECT COUNT(*) AS total FROM audit_events WHERE event_type = 'federation.denied' AND occurred_at >= ?",
+        [since24h],
+      ),
+    ]);
+
+    // Filter provider counts via metadata_json in a safe portable way
+    const [loginMetaRows, deniedMetaRows] = await Promise.all([
+      this.database.query<{ metadata_json: string | null }>(
+        "SELECT metadata_json FROM audit_events WHERE event_type = 'federation.login' AND occurred_at >= ?",
+        [since24h],
+      ),
+      this.database.query<{ metadata_json: string | null }>(
+        "SELECT metadata_json FROM audit_events WHERE event_type = 'federation.denied' AND occurred_at >= ?",
+        [since24h],
+      ),
+    ]);
+    const countForProvider = (items: Array<{ metadata_json: string | null }>) =>
+      items.filter((item) => {
+        if (!item.metadata_json) return false;
+        try {
+          const parsed = JSON.parse(item.metadata_json) as { provider?: string };
+          return parsed.provider === provider;
+        } catch {
+          return false;
+        }
+      }).length;
+
+    const recentLogins24h =
+      loginMetaRows.rows.length > 0
+        ? countForProvider(loginMetaRows.rows)
+        : Number(loginRows.rows[0]?.total ?? 0);
+    const recentDenied24h =
+      deniedMetaRows.rows.length > 0
+        ? countForProvider(deniedMetaRows.rows)
+        : Number(deniedRows.rows[0]?.total ?? 0);
+
+    const isGoogle = provider === 'google';
+    const authorizeEndpoint = isGoogle
+      ? 'https://accounts.google.com/o/oauth2/v2/auth'
+      : 'https://github.com/login/oauth/authorize';
+    const tokenEndpoint = isGoogle
+      ? 'https://oauth2.googleapis.com/token'
+      : 'https://github.com/login/oauth/access_token';
+    const scopes = isGoogle
+      ? ['openid', 'email', 'profile']
+      : ['read:user', 'user:email'];
+    const pkceRequired = isGoogle;
+
+    const previewAuthorizeUrl = effective.clientId
+      ? isGoogle
+        ? this.buildGoogleAuthUrl(
+            effective.clientId,
+            callbackUrl,
+            '<state_hex_64>',
+            '<pkce_s256_challenge>',
+          )
+        : this.buildGitHubAuthUrl(
+            effective.clientId,
+            callbackUrl,
+            '<state_hex_64>',
+          )
+      : null;
+
+    const previewParams: Array<{ key: string; value: string }> = [];
+    if (previewAuthorizeUrl) {
+      const parsed = new URL(previewAuthorizeUrl);
+      parsed.searchParams.forEach((value, key) => {
+        previewParams.push({ key, value });
+      });
+    }
+
+    const callbackHttps = callbackUrl.startsWith('https://');
+    const checks: FederationDiagnosticCheck[] = [
+      {
+        id: 'client_id',
+        label: 'Client ID configured',
+        status: effective.clientId ? 'pass' : 'fail',
+        detail: effective.clientId
+          ? `Loaded from ${effective.clientIdSource}`
+          : 'Set a Client ID in the console or environment variables.',
+      },
+      {
+        id: 'client_secret',
+        label: 'Client Secret configured',
+        status: effective.clientSecret ? 'pass' : 'fail',
+        detail: effective.clientSecret
+          ? `Loaded from ${effective.secretSource}`
+          : 'Set a Client Secret to enable authorization code exchange.',
+      },
+      {
+        id: 'provider_enabled',
+        label: 'Provider enabled for sign-in',
+        status: effective.enabled ? 'pass' : 'warn',
+        detail: effective.enabled
+          ? 'Shown on sign-in screens and Account Portal.'
+          : 'Toggle Enabled on to expose this provider to users.',
+      },
+      {
+        id: 'callback_scheme',
+        label: 'Callback URL HTTPS transport',
+        status: callbackHttps ? 'pass' : 'warn',
+        detail: callbackHttps
+          ? `Exact callback URI uses HTTPS (${callbackUrl}).`
+          : `Using HTTP (${callbackUrl}); production providers require HTTPS.`,
+      },
+      {
+        id: 'encryption_key',
+        label: 'Secret encryption key available',
+        status: encryptionKeyConfigured ? 'pass' : 'fail',
+        detail: encryptionKeyConfigured
+          ? 'AUTH_ENCRYPTION_KEY is configured for encrypted secret storage.'
+          : 'Configure AUTH_ENCRYPTION_KEY (32-byte base64) before storing secrets.',
+      },
+      {
+        id: 'domain_allowlist',
+        label: 'Email domain restriction',
+        status: effective.allowedDomains.length > 0 ? 'pass' : 'warn',
+        detail:
+          effective.allowedDomains.length > 0
+            ? `Restricted to: ${effective.allowedDomains.join(', ')}`
+            : 'All verified emails accepted. Add domains to restrict to your organization.',
+      },
+    ];
+
+    return {
+      provider,
+      enabled: effective.enabled,
+      configured: effective.configured,
+      clientIdSource: effective.clientIdSource,
+      secretSource: effective.secretSource,
+      callbackUrl,
+      authorizeEndpoint,
+      tokenEndpoint,
+      scopes,
+      pkceRequired,
+      allowedDomains: effective.allowedDomains,
+      encryptionKeyConfigured,
+      linkedPrincipalCount: Number(linkedRows.rows[0]?.total ?? 0),
+      recentLogins24h,
+      recentDenied24h,
+      previewAuthorizeUrl,
+      previewParams,
+      checks,
+    };
+  }
+
+  async beginAdminTestLink(
+    actorPrincipalId: string,
+    providerParam: string,
+  ): Promise<{ url: string; nonce: string; expiresAt: Date }> {
+    const provider = this.assertValidProvider(providerParam);
+    const result = await this.beginAuthorization(
+      provider,
+      'link',
+      actorPrincipalId,
+    );
+    await this.recordAudit(
+      actorPrincipalId,
+      'federation.test_initiated',
+      'success',
+      { provider },
+    );
+    return result;
+  }
+
+  async adminUnlinkIdentity(
+    actorPrincipalId: string,
+    targetPrincipalId: string,
+    providerParam: string,
+  ): Promise<{ unlinked: true; provider: FederationProviderKey }> {
+    const provider = this.assertValidProvider(providerParam);
+    const now = Date.now();
+
+    await this.database.transaction(async (query) => {
+      const existing = await query<{ id: string }>(
+        'SELECT id FROM external_identities WHERE principal_id = ? AND provider = ? LIMIT 1',
+        [targetPrincipalId, provider],
+      );
+      if (!existing.rows[0]) {
+        throw new NotFoundException('Connected identity not found');
+      }
+
+      const [pwRows, passkeyRows, identityRows] = await Promise.all([
+        query<{ id: string }>(
+          "SELECT id FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+          [targetPrincipalId],
+        ),
+        query<{ id: string }>(
+          'SELECT id FROM passkey_credentials WHERE principal_id = ? LIMIT 1',
+          [targetPrincipalId],
+        ),
+        query<{ id: string }>(
+          'SELECT id FROM external_identities WHERE principal_id = ?',
+          [targetPrincipalId],
+        ),
+      ]);
+
+      const hasPassword = pwRows.rows.length > 0;
+      const hasPasskey = passkeyRows.rows.length > 0;
+      const otherIdentities = identityRows.rows.length - 1;
+
+      if (!hasPassword && !hasPasskey && otherIdentities < 1) {
+        throw new ConflictException(
+          'Principal must keep a password, passkey, or another sign-in provider before disconnecting this account',
+        );
+      }
+
+      await query(
+        'DELETE FROM external_identities WHERE principal_id = ? AND provider = ?',
+        [targetPrincipalId, provider],
+      );
+
+      await query(
+        `INSERT INTO audit_events (
+           id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at
+         ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+        [
+          randomUUID(),
+          actorPrincipalId,
+          'admin.federation_unlinked',
+          'success',
+          JSON.stringify({ targetPrincipalId, provider }),
+          now,
+        ],
+      );
+    });
+
+    return { unlinked: true, provider };
+  }
+
   async beginAuthorization(
     providerParam: string,
     intent: 'login' | 'link',
@@ -511,6 +798,7 @@ export class FederationService {
       provider,
       sessionToken: loginSession.token,
       expiresAt: loginSession.expiresAt.toISOString(),
+      autoLinked: loginSession.autoLinked,
     };
   }
 
@@ -694,9 +982,10 @@ export class FederationService {
     profile: FederationProfile,
     normalizedEmail: string,
     now: number,
-  ): Promise<{ token: string; expiresAt: Date }> {
+  ): Promise<{ token: string; expiresAt: Date; autoLinked: boolean }> {
     const sessionToken = randomBytes(32).toString('base64url');
     const sessionExpiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let autoLinked = false;
 
     await this.database.transaction(async (query) => {
       const existingIdentity = await query<{
@@ -746,6 +1035,7 @@ export class FederationService {
           if (principalRow.rows[0]?.status !== 'active') {
             throw new ForbiddenException('Account is suspended');
           }
+          autoLinked = true;
         } else {
           principalId = randomUUID();
           provisioned = true;
@@ -809,6 +1099,22 @@ export class FederationService {
         ],
       );
 
+      if (autoLinked) {
+        await query(
+          `INSERT INTO audit_events (
+             id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at
+           ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+          [
+            randomUUID(),
+            principalId,
+            'federation.auto_linked',
+            'success',
+            JSON.stringify({ provider, email: normalizedEmail }),
+            now,
+          ],
+        );
+      }
+
       await query(
         `INSERT INTO audit_events (
            id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at
@@ -818,13 +1124,17 @@ export class FederationService {
           principalId,
           'federation.login',
           'success',
-          JSON.stringify({ provider, provisioned }),
+          JSON.stringify({ provider, provisioned, autoLinked }),
           now,
         ],
       );
     });
 
-    return { token: sessionToken, expiresAt: new Date(sessionExpiresAt) };
+    return {
+      token: sessionToken,
+      expiresAt: new Date(sessionExpiresAt),
+      autoLinked,
+    };
   }
 
   private assertValidProvider(value: string): FederationProviderKey {

@@ -15,6 +15,7 @@ interface ApiCallbackSuccess {
   provider: string;
   sessionToken?: string;
   expiresAt?: string;
+  autoLinked?: boolean;
 }
 
 interface ApiCallbackError {
@@ -42,9 +43,14 @@ function isHttpsRequest(request: NextRequest): boolean {
 function renderOAuthCallbackHtml(
   success: boolean,
   errorMessage?: string,
+  meta?: { provider?: string; autoLinked?: boolean },
 ): string {
   const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS' }
+    ? {
+        type: 'OAUTH_AUTH_SUCCESS',
+        ...(meta?.provider ? { provider: meta.provider } : {}),
+        ...(meta?.autoLinked ? { autoLinked: true } : {}),
+      }
     : {
         type: 'OAUTH_AUTH_ERROR',
         error: errorMessage || 'Authentication failed',
@@ -163,10 +169,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const response = new NextResponse(renderOAuthCallbackHtml(true), {
-      status: 200,
-      headers: htmlHeaders,
-    });
+    const response = new NextResponse(
+      renderOAuthCallbackHtml(true, undefined, {
+        provider: payload.provider,
+        autoLinked: payload.autoLinked,
+      }),
+      {
+        status: 200,
+        headers: htmlHeaders,
+      },
+    );
 
     if (
       payload.intent === 'login' &&

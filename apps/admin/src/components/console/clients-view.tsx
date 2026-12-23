@@ -1703,17 +1703,17 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
           if (!open) setTestBenchClient(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Terminal className="size-4" />
-              <span>
+        <DialogContent className="max-h-[90vh] w-full overflow-x-hidden overflow-y-auto sm:max-w-2xl">
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="flex min-w-0 items-center gap-2">
+              <Terminal className="size-4 shrink-0" />
+              <span className="truncate">
                 {testBenchClient
                   ? t.clients.m2mBench.title(testBenchClient.name)
                   : ''}
               </span>
             </DialogTitle>
-            <DialogDescription dir="ltr" className="font-mono text-xs">
+            <DialogDescription dir="ltr" className="truncate font-mono text-xs">
               {testBenchClient?.clientId}
             </DialogDescription>
           </DialogHeader>
@@ -1726,7 +1726,7 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
                   ? 'm2m'
                   : 'logout'
               }
-              className="space-y-4"
+              className="min-w-0 space-y-4"
             >
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger
@@ -1745,7 +1745,7 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="m2m" className="space-y-4">
+              <TabsContent value="m2m" className="min-w-0 space-y-4">
                 <form onSubmit={handleIssueM2mToken} className="space-y-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="m2m-secret">
@@ -1836,10 +1836,10 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
                           {m2mResult.scope}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-3 py-2">
+                      <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-surface-subtle px-3 py-2">
                         <code
                           dir="ltr"
-                          className="truncate font-mono text-xs text-foreground"
+                          className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
                         >
                           {m2mResult.access_token}
                         </code>
@@ -1895,7 +1895,7 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
                 )}
               </TabsContent>
 
-              <TabsContent value="logout" className="space-y-3.5">
+              <TabsContent value="logout" className="min-w-0 space-y-3.5">
                 <p className="text-xs text-muted-foreground">
                   {t.clients.m2mBench.logoutDescription}
                 </p>
@@ -1955,10 +1955,10 @@ export function ClientsView({ loading, clients, onRefresh }: ClientsViewProps) {
                   <div className="text-xs font-medium text-muted-foreground">
                     {t.clients.m2mBench.logoutUrlLabel}
                   </div>
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle px-3 py-2">
+                  <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-surface-subtle px-3 py-2">
                     <code
                       dir="ltr"
-                      className="truncate font-mono text-xs text-foreground"
+                      className="min-w-0 flex-1 truncate font-mono text-xs text-foreground"
                     >
                       {logoutPreviewUrl}
                     </code>

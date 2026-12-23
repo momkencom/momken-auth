@@ -61,11 +61,25 @@ export function SsoButtons({
       if (event.origin !== window.location.origin) return;
       if (!popupRef.current || event.source !== popupRef.current) return;
 
-      const data = event.data as { type?: string; error?: string } | null;
+      const data = event.data as {
+        type?: string;
+        error?: string;
+        provider?: string;
+        autoLinked?: boolean;
+      } | null;
       if (data?.type === 'OAUTH_AUTH_SUCCESS') {
         stopPolling();
         popupRef.current = null;
         setActiveProvider(null);
+        if (data.autoLinked) {
+          const providerLabel =
+            data.provider === 'google'
+              ? t.security.sso.googleLabel
+              : data.provider === 'github'
+                ? t.security.sso.githubLabel
+                : (data.provider ?? 'SSO');
+          toast.info(t.security.sso.autoLinkedToast(providerLabel));
+        }
         void onAuthenticatedRef.current();
       } else if (data?.type === 'OAUTH_AUTH_ERROR') {
         stopPolling();
@@ -80,7 +94,7 @@ export function SsoButtons({
       window.removeEventListener('message', handleMessage);
       stopPolling();
     };
-  }, [stopPolling, t.security.sso.authFailed]);
+  }, [stopPolling, t.security.sso]);
 
   async function handleStartSso(provider: FederationProviderKey) {
     setActiveProvider(provider);

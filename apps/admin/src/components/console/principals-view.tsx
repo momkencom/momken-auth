@@ -4,13 +4,17 @@ import * as React from 'react';
 import {
   Eye,
   Fingerprint,
+  GitBranch,
+  Globe,
   KeyRound,
+  Link2,
   LogOut,
   MailCheck,
   Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Unlink,
   UserCheck,
   UserCog,
   UserPlus,
@@ -58,6 +62,7 @@ import {
   api,
   ApiError,
   type AdminPrincipal,
+  type LinkedIdentityItem,
   type PasskeyCredential,
   type PrincipalDetail,
 } from '@/lib/api';
@@ -114,6 +119,8 @@ export function PrincipalsView({
   const [confirmResetMfa, setConfirmResetMfa] = React.useState(false);
   const [revokePasskeyTarget, setRevokePasskeyTarget] =
     React.useState<PasskeyCredential | null>(null);
+  const [unlinkSsoTarget, setUnlinkSsoTarget] =
+    React.useState<LinkedIdentityItem | null>(null);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -314,6 +321,34 @@ export function PrincipalsView({
       );
       toast.success(t.principals.revokedPasskeyToast);
       setRevokePasskeyTarget(null);
+      await refreshInspector(inspectPrincipal.id);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : t.principals.actionFailedToast,
+      );
+    } finally {
+      setInspectActionBusy(false);
+    }
+  }
+
+  async function handleConfirmUnlinkPrincipalSso() {
+    if (!inspectPrincipal || !unlinkSsoTarget) return;
+    setInspectActionBusy(true);
+    try {
+      await api.adminUnlinkPrincipalIdentity(
+        inspectPrincipal.id,
+        unlinkSsoTarget.provider,
+      );
+      const label =
+        unlinkSsoTarget.provider === 'google'
+          ? t.security.sso.googleLabel
+          : unlinkSsoTarget.provider === 'github'
+            ? t.security.sso.githubLabel
+            : unlinkSsoTarget.provider;
+      toast.success(t.principals.unlinkedSsoToast(label));
+      setUnlinkSsoTarget(null);
       await refreshInspector(inspectPrincipal.id);
     } catch (error) {
       toast.error(
@@ -1112,6 +1147,68 @@ export function PrincipalsView({
                 )}
               </div>
 
+              {/* Connected SSO Identities */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Link2 className="size-3.5 text-muted-foreground" />
+                  <span>{t.principals.ssoSectionLabel}</span>
+                </div>
+                {(inspectDetail.externalIdentities ?? []).length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {t.principals.noSsoForPrincipal}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                    {(inspectDetail.externalIdentities ?? []).map((identity) => {
+                      const isGoogle = identity.provider === 'google';
+                      const providerLabel = isGoogle
+                        ? t.security.sso.googleLabel
+                        : identity.provider === 'github'
+                          ? t.security.sso.githubLabel
+                          : identity.provider;
+                      return (
+                        <div
+                          key={identity.id}
+                          className="flex items-center justify-between gap-3 py-2"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {isGoogle ? (
+                              <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-foreground">
+                                {providerLabel}
+                                {identity.email ? ` · ${identity.email}` : ''}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums">
+                                {t.security.sso.linkedSincePrefix}{' '}
+                                {formatTimestamp(identity.linkedAt, locale)}
+                                {identity.lastUsedAt
+                                  ? ` · ${t.security.sso.lastUsedPrefix} ${formatRelativeTime(identity.lastUsedAt, locale)}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={inspectActionBusy}
+                            className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive"
+                            onClick={() => setUnlinkSsoTarget(identity)}
+                          >
+                            <Unlink className="size-3.5" />
+                            <span>{t.principals.unlinkSsoButton}</span>
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2">
                 <div className="font-medium text-foreground">
                   {t.principals.recentActivityLabel}
@@ -1205,6 +1302,54 @@ export function PrincipalsView({
               {inspectActionBusy
                 ? t.principals.statusDialog.applying
                 : t.principals.revokePasskeyConfirmButton}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin Disconnect SSO Identity Confirmation Dialog */}
+      <Dialog
+        open={unlinkSsoTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !inspectActionBusy) setUnlinkSsoTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldAlert className="size-4 text-destructive" />
+              <span>
+                {t.principals.unlinkSsoTitle(
+                  unlinkSsoTarget?.provider === 'google'
+                    ? t.security.sso.googleLabel
+                    : unlinkSsoTarget?.provider === 'github'
+                      ? t.security.sso.githubLabel
+                      : (unlinkSsoTarget?.provider ?? 'SSO'),
+                )}
+              </span>
+            </DialogTitle>
+            <DialogDescription>
+              {t.principals.unlinkSsoDescription}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={inspectActionBusy}
+              onClick={() => setUnlinkSsoTarget(null)}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={inspectActionBusy}
+              onClick={() => void handleConfirmUnlinkPrincipalSso()}
+            >
+              {inspectActionBusy
+                ? t.principals.statusDialog.applying
+                : t.principals.unlinkSsoConfirm}
             </Button>
           </DialogFooter>
         </DialogContent>

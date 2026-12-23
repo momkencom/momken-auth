@@ -19,11 +19,11 @@
 - Configurable absolute and idle session lifetimes, with database-backed last-activity tracking.
 - Configurable per-principal concurrent-session cap; oldest active sessions are revoked transactionally before a new session is issued.
 - A security audit event records the limit and number of sessions revoked without recording session tokens or credentials.
+- MFA login challenges allow five invalid authenticator/recovery attempts, then consume the challenge and return HTTP 429; attempts are counted atomically and audited without recording submitted codes.
 
 ## Remaining work
 
-- Adaptive risk-based authentication and per-account challenge lockout improvements.
-- Recovery hardening, suspicious-login signals, and risk-based step-up authentication.
+- Adaptive risk-based authentication, suspicious-login signals, and risk-based step-up authentication.
 - Browser-level verification of the global sign-out flow and cross-instance PostgreSQL behavior.
 
 No production database was migrated and no production service was deployed.

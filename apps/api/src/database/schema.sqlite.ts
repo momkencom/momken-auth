@@ -174,6 +174,7 @@ export const mfaLoginChallenges = sqliteTable('mfa_login_challenges', {
     .references(() => principals.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  attemptCount: integer('attempt_count').notNull().default(0),
   consumedAt: integer('consumed_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });

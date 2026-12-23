@@ -171,6 +171,7 @@ export const mfaLoginChallenges = pgTable('mfa_login_challenges', {
     .references(() => principals.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  attemptCount: integer('attempt_count').notNull().default(0),
   consumedAt: bigint('consumed_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });

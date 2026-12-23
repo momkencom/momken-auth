@@ -448,9 +448,65 @@ describe('AuthService', () => {
       "SELECT outcome, metadata_json FROM audit_events WHERE event_type = 'auth.mfa_challenge' AND outcome = 'failure'",
     );
     expect(failures.rows).toHaveLength(1);
-    expect(JSON.parse(failures.rows[0]!.metadata_json)).toEqual({
+    expect(JSON.parse(failures.rows[0]!.metadata_json)).toMatchObject({
       method: 'totp',
+      attemptCount: 1,
+      challengeLocked: false,
     });
+  });
+
+  it('locks an MFA challenge after five invalid authenticator attempts', async () => {
+    await auth.register({
+      email: 'mfa-attempt-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(verificationToken);
+    const initial = await auth.login({
+      email: 'mfa-attempt-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (initial.kind !== 'session') throw new Error('Expected initial session');
+    const enrollment = await auth.beginTotpEnrollment(
+      initial.principalId,
+      TEST_PASSWORD,
+    );
+    await auth.confirmTotpEnrollment(
+      initial.principalId,
+      generateTotp(enrollment.secret),
+      initial.token,
+    );
+    const challenge = await auth.login({
+      email: 'mfa-attempt-limit@example.com',
+      password: TEST_PASSWORD,
+    });
+    if (challenge.kind !== 'mfa_challenge')
+      throw new Error('Expected MFA challenge');
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await expect(
+        auth.completeMfaChallenge(challenge.challengeToken, { code: '000000' }),
+      ).rejects.toThrow('Invalid or already used authenticator code');
+    }
+    await expect(
+      auth.completeMfaChallenge(challenge.challengeToken, { code: '000000' }),
+    ).rejects.toThrow('Too many invalid MFA attempts');
+    const stored = await database.query<{
+      attempt_count: number;
+      consumed_at: number | null;
+    }>(
+      'SELECT attempt_count, consumed_at FROM mfa_login_challenges WHERE token_hash = ?',
+      [createHash('sha256').update(challenge.challengeToken).digest('hex')],
+    );
+    expect(stored.rows[0]).toMatchObject({ attempt_count: 5 });
+    expect(stored.rows[0]?.consumed_at).not.toBeNull();
+    await expect(
+      auth.completeMfaChallenge(challenge.challengeToken, {
+        code: generateTotp(enrollment.secret),
+      }),
+    ).rejects.toThrow('Invalid or expired MFA challenge');
   });
 
   it('allows a recovery code once and rejects its replay', async () => {

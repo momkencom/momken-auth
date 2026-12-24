@@ -64,9 +64,15 @@ import {
   type AdminPrincipal,
   type LinkedIdentityItem,
   type PasskeyCredential,
+  type PasswordPolicy,
   type PrincipalDetail,
 } from '@/lib/api';
 import { formatRelativeTime, formatTimestamp, truncateId } from '@/lib/format';
+import {
+  DEFAULT_PASSWORD_POLICY,
+  describePasswordPolicy,
+  getPasswordPolicyErrorMessage,
+} from '@/lib/password-policy';
 
 interface PrincipalsViewProps {
   loading: boolean;
@@ -94,6 +100,9 @@ export function PrincipalsView({
   const [newRole, setNewRole] = React.useState<'user' | 'admin'>('user');
   const [newVerified, setNewVerified] = React.useState(true);
   const [creating, setCreating] = React.useState(false);
+  const [passwordPolicy, setPasswordPolicy] = React.useState<PasswordPolicy>(
+    DEFAULT_PASSWORD_POLICY,
+  );
 
   // Status confirmation dialog
   const [confirmTarget, setConfirmTarget] = React.useState<{
@@ -145,10 +154,27 @@ export function PrincipalsView({
     setNewRole('user');
     setNewVerified(true);
     setCreateOpen(true);
+    void api
+      .getPasswordPolicy()
+      .then((policy) => setPasswordPolicy(policy))
+      .catch(() => undefined);
   }
 
   async function handleCreatePrincipal(event: React.FormEvent) {
     event.preventDefault();
+    const policyError = getPasswordPolicyErrorMessage(
+      newPassword,
+      passwordPolicy,
+      t.security.policyCard,
+      {
+        email: newEmail.trim() || undefined,
+        displayName: newDisplayName.trim() || undefined,
+      },
+    );
+    if (policyError) {
+      toast.error(policyError);
+      return;
+    }
     setCreating(true);
     try {
       const created = await api.createPrincipal({
@@ -780,17 +806,21 @@ export function PrincipalsView({
 
               <div className="space-y-1.5">
                 <Label htmlFor="new-principal-password">
-                  {t.principals.createDialog.passwordLabel}
+                  {t.auth.passwordLabel}
                 </Label>
                 <Input
                   id="new-principal-password"
                   type="password"
                   dir="ltr"
                   required
-                  minLength={12}
+                  minLength={passwordPolicy.passwordMinLength}
+                  maxLength={128}
                   value={newPassword}
                   onChange={(event) => setNewPassword(event.target.value)}
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  {describePasswordPolicy(passwordPolicy, t.security.policyCard)}
+                </p>
               </div>
 
               <div className="space-y-1.5">

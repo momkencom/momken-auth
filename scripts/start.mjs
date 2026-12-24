@@ -17,16 +17,24 @@ const apiUrl = process.env.MOMKEN_API_URL || `http://127.0.0.1:${apiPort}`;
 const mcpUrl = process.env.MOMKEN_MCP_URL || `http://${mcpHost}:${mcpPort}/mcp`;
 const resolvedNextBin = existsSync(nextBin) ? nextBin : fallbackNextBin;
 
+const isProduction = process.env.NODE_ENV === 'production';
 const authEncryptionKey =
   process.env.AUTH_ENCRYPTION_KEY ||
-  'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=';
+  (isProduction ? undefined : 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=');
+
+if (isProduction && !authEncryptionKey) {
+  process.stderr.write(
+    'AUTH_ENCRYPTION_KEY must be set when NODE_ENV=production.\n',
+  );
+  process.exit(1);
+}
 
 const apiProcess = spawn('node', ['--no-warnings', 'dist/main'], {
   cwd: apiDir,
   stdio: 'inherit',
   env: {
     ...process.env,
-    AUTH_ENCRYPTION_KEY: authEncryptionKey,
+    ...(authEncryptionKey ? { AUTH_ENCRYPTION_KEY: authEncryptionKey } : {}),
     PORT: apiPort,
     MOMKEN_MCP_PORT: mcpPort,
     MOMKEN_MCP_URL: mcpUrl,

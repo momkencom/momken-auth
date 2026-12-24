@@ -62,6 +62,41 @@ export class AuthController {
     return this.auth.getAdminBootstrapStatus();
   }
 
+  @Get('password-policy')
+  getPasswordPolicy() {
+    return this.auth.getPasswordPolicy();
+  }
+
+  @Get('step-up/status')
+  async getStepUpStatus(@Req() request: Request) {
+    const { principalId, sessionId } = await this.requireSession(request);
+    return this.auth.getStepUpStatus(principalId, sessionId);
+  }
+
+  @Post('step-up/passkey/options')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async beginPasskeyStepUp(@Req() request: Request) {
+    const { principalId } = await this.requireSession(request);
+    return this.passkeys.beginStepUpAuthentication(principalId);
+  }
+
+  @Post('step-up/passkey/verify')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async finishPasskeyStepUp(
+    @Req() request: Request,
+    @Body() body: PasskeyAuthenticationFinishDto,
+  ) {
+    const { principalId, sessionId } = await this.requireSession(request);
+    return this.passkeys.finishStepUpAuthentication(
+      principalId,
+      sessionId,
+      body.challengeId,
+      body.response,
+    );
+  }
+
   @Post('admin/bootstrap')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.CREATED)
@@ -172,8 +207,12 @@ export class AuthController {
     @Req() request: Request,
     @Body() body: PasskeyRegistrationOptionsDto,
   ) {
-    const { principalId } = await this.requireSession(request);
-    return this.passkeys.beginRegistration(principalId, body.currentPassword);
+    const { principalId, sessionId } = await this.requireSession(request);
+    return this.passkeys.beginRegistration(
+      principalId,
+      { currentPassword: body.currentPassword, sessionId },
+      body.authenticatorAttachment,
+    );
   }
 
   @Post('passkeys/registration/verify')
@@ -240,12 +279,11 @@ export class AuthController {
     @Param('credentialId') credentialId: string,
     @Body() body: PasskeyRevokeDto,
   ) {
-    const { principalId } = await this.requireSession(request);
-    return this.passkeys.removeCredential(
-      principalId,
-      credentialId,
-      body.currentPassword,
-    );
+    const { principalId, sessionId } = await this.requireSession(request);
+    return this.passkeys.removeCredential(principalId, credentialId, {
+      currentPassword: body.currentPassword,
+      sessionId,
+    });
   }
 
   @Get('mfa/totp/status')
@@ -391,8 +429,8 @@ export class AuthController {
 
   @Get('me')
   async me(@Req() request: Request) {
-    const { principalId } = await this.requireSession(request);
-    return this.auth.getPrincipalProfile(principalId);
+    const { principalId, sessionId } = await this.requireSession(request);
+    return this.auth.getPrincipalProfile(principalId, sessionId);
   }
 
   @Patch('me')
@@ -415,9 +453,13 @@ export class AuthController {
     response.clearCookie(SESSION_COOKIE, this.buildCookieOptions(request));
   }
 
-  private async requireSession(
-    request: Request,
-  ): Promise<{ principalId: string; role: string; token: string }> {
+  private async requireSession(request: Request): Promise<{
+    principalId: string;
+    role: string;
+    sessionId: string;
+    stepUpVerifiedAt: number | null;
+    token: string;
+  }> {
     const { token, viaCookie } = extractSessionToken(request);
     if (!token) throw new UnauthorizedException('Authentication required');
     if (viaCookie) {

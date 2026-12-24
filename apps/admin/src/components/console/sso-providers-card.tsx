@@ -508,8 +508,8 @@ export function SsoProvidersCard({
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] w-full overflow-x-hidden overflow-y-auto sm:max-w-2xl">
-          <DialogHeader className="min-w-0">
+        <DialogContent className="flex max-h-[85vh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          <DialogHeader className="min-w-0 shrink-0 border-b border-border/70 px-6 py-4 pe-12">
             <DialogTitle className="flex min-w-0 items-center gap-2">
               <Stethoscope className="size-4 shrink-0" />
               <span className="truncate">
@@ -527,187 +527,197 @@ export function SsoProvidersCard({
             </DialogDescription>
           </DialogHeader>
 
-          {diagLoading && !diagnostics ? (
-            <div className="space-y-3 py-2">
-              <Skeleton className="h-16 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-              <Skeleton className="h-24 w-full rounded-xl" />
-              <p className="text-center text-xs text-muted-foreground">
-                {t.security.sso.diagnosticsLoading}
-              </p>
-            </div>
-          ) : diagnostics ? (
-            <div className="min-w-0 space-y-5 text-xs">
-              <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-border bg-border">
-                <div className="bg-background px-3.5 py-3">
-                  <div className="text-[11px] text-muted-foreground">
-                    {t.security.sso.diagnosticsMetricsLinked}
-                  </div>
-                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
-                    {diagnostics.linkedPrincipalCount}
-                  </div>
-                </div>
-                <div className="bg-background px-3.5 py-3">
-                  <div className="text-[11px] text-muted-foreground">
-                    {t.security.sso.diagnosticsMetricsLogins}
-                  </div>
-                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
-                    {diagnostics.recentLogins24h}
-                  </div>
-                </div>
-                <div className="bg-background px-3.5 py-3">
-                  <div className="text-[11px] text-muted-foreground">
-                    {t.security.sso.diagnosticsMetricsDenied}
-                  </div>
-                  <div className="mt-1 font-heading text-xl font-semibold tabular-nums text-foreground">
-                    {diagnostics.recentDenied24h}
-                  </div>
-                </div>
+          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-4">
+            {diagLoading && !diagnostics ? (
+              <div className="space-y-3 py-2">
+                <Skeleton className="h-16 w-full rounded-xl" />
+                <Skeleton className="h-32 w-full rounded-xl" />
+                <Skeleton className="h-24 w-full rounded-xl" />
+                <p className="text-center text-xs text-muted-foreground">
+                  {t.security.sso.diagnosticsLoading}
+                </p>
               </div>
-
-              <div className="space-y-2">
-                <div className="font-medium text-foreground">
-                  {t.security.sso.diagnosticsChecksTitle}
+            ) : diagnostics ? (
+              <div className="min-w-0 space-y-4 text-xs">
+                <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-border bg-border">
+                  <div className="bg-background px-3.5 py-2.5">
+                    <div className="text-[11px] text-muted-foreground">
+                      {t.security.sso.diagnosticsMetricsLinked}
+                    </div>
+                    <div className="mt-0.5 font-heading text-xl font-semibold tabular-nums text-foreground">
+                      {diagnostics.linkedPrincipalCount}
+                    </div>
+                  </div>
+                  <div className="bg-background px-3.5 py-2.5">
+                    <div className="text-[11px] text-muted-foreground">
+                      {t.security.sso.diagnosticsMetricsLogins}
+                    </div>
+                    <div className="mt-0.5 font-heading text-xl font-semibold tabular-nums text-foreground">
+                      {diagnostics.recentLogins24h}
+                    </div>
+                  </div>
+                  <div className="bg-background px-3.5 py-2.5">
+                    <div className="text-[11px] text-muted-foreground">
+                      {t.security.sso.diagnosticsMetricsDenied}
+                    </div>
+                    <div className="mt-0.5 font-heading text-xl font-semibold tabular-nums text-foreground">
+                      {diagnostics.recentDenied24h}
+                    </div>
+                  </div>
                 </div>
-                <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
-                  {diagnostics.checks.map((check) => (
-                    <div
-                      key={check.id}
-                      className="flex items-start justify-between gap-3 py-2.5"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="font-medium text-foreground">
-                          {check.label}
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-foreground">
+                    {t.security.sso.diagnosticsChecksTitle}
+                  </div>
+                  <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                    {diagnostics.checks.map((check) => (
+                      <div
+                        key={check.id}
+                        className="flex items-start justify-between gap-3 py-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-medium text-foreground">
+                            {check.label}
+                          </div>
+                          <div className="break-words text-[11px] text-muted-foreground">
+                            {check.detail}
+                          </div>
                         </div>
-                        <div className="break-words text-[11px] text-muted-foreground">
-                          {check.detail}
-                        </div>
+                        <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-foreground">
+                          {check.status === 'pass' ? (
+                            <CheckCircle2 className="size-3.5 text-brand-accent" />
+                          ) : check.status === 'warn' ? (
+                            <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
+                          ) : (
+                            <XCircle className="size-3.5 text-destructive" />
+                          )}
+                          <span className="capitalize">{check.status}</span>
+                        </span>
                       </div>
-                      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-foreground">
-                        {check.status === 'pass' ? (
-                          <CheckCircle2 className="size-3.5 text-brand-accent" />
-                        ) : check.status === 'warn' ? (
-                          <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" />
-                        ) : (
-                          <XCircle className="size-3.5 text-destructive" />
-                        )}
-                        <span className="capitalize">{check.status}</span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-foreground">
+                    {t.security.sso.diagnosticsProtocolTitle}
+                  </div>
+                  <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {t.security.sso.diagnosticsAuthorizeEndpoint}
+                      </span>
+                      <span
+                        dir="ltr"
+                        className="min-w-0 truncate font-mono text-[11px] text-foreground"
+                      >
+                        {diagnostics.authorizeEndpoint}
                       </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="font-medium text-foreground">
-                  {t.security.sso.diagnosticsProtocolTitle}
-                </div>
-                <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
-                  <div className="flex items-center justify-between gap-3 py-2">
-                    <span className="shrink-0 text-muted-foreground">
-                      {t.security.sso.diagnosticsAuthorizeEndpoint}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="min-w-0 truncate font-mono text-[11px] text-foreground"
-                    >
-                      {diagnostics.authorizeEndpoint}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 py-2">
-                    <span className="shrink-0 text-muted-foreground">
-                      {t.security.sso.diagnosticsTokenEndpoint}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="min-w-0 truncate font-mono text-[11px] text-foreground"
-                    >
-                      {diagnostics.tokenEndpoint}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 py-2">
-                    <span className="shrink-0 text-muted-foreground">
-                      {t.security.sso.diagnosticsScopesLabel}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="font-mono text-[11px] text-foreground"
-                    >
-                      {diagnostics.scopes.join(' · ')}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 py-2">
-                    <span className="shrink-0 text-muted-foreground">
-                      {t.security.sso.diagnosticsPkceLabel}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {diagnostics.pkceRequired
-                        ? t.security.sso.diagnosticsPkceEnabled
-                        : t.security.sso.diagnosticsPkceOptional}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="min-w-0 space-y-2">
-                <div className="font-medium text-foreground">
-                  {t.security.sso.diagnosticsPreviewTitle}
-                </div>
-                {diagnostics.previewAuthorizeUrl ? (
-                  <>
-                    <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-surface-subtle px-3 py-2">
-                      <code
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {t.security.sso.diagnosticsTokenEndpoint}
+                      </span>
+                      <span
                         dir="ltr"
-                        className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground"
+                        className="min-w-0 truncate font-mono text-[11px] text-foreground"
                       >
-                        {diagnostics.previewAuthorizeUrl}
-                      </code>
-                      <CopyButton
-                        value={diagnostics.previewAuthorizeUrl}
-                        label={t.security.sso.diagnosticsPreviewCopyLabel}
-                        size="xs"
-                      />
+                        {diagnostics.tokenEndpoint}
+                      </span>
                     </div>
-                    <div className="space-y-1.5 pt-1">
-                      <div className="text-[11px] font-medium text-muted-foreground">
-                        {t.security.sso.diagnosticsParamsTitle}
-                      </div>
-                      <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
-                        {diagnostics.previewParams.map((param) => (
-                          <div
-                            key={param.key}
-                            className="flex items-start justify-between gap-3 py-1.5"
-                          >
-                            <span
-                              dir="ltr"
-                              className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground"
-                            >
-                              {param.key}
-                            </span>
-                            <span
-                              dir="ltr"
-                              className="min-w-0 break-all text-end font-mono text-[11px] text-foreground"
-                            >
-                              {param.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {t.security.sso.diagnosticsScopesLabel}
+                      </span>
+                      <span
+                        dir="ltr"
+                        className="font-mono text-[11px] text-foreground"
+                      >
+                        {diagnostics.scopes.join(' · ')}
+                      </span>
                     </div>
-                  </>
-                ) : (
-                  <p className="rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-[11px] text-muted-foreground">
-                    {t.security.sso.diagnosticsNoClientId}
-                  </p>
-                )}
-              </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {t.security.sso.diagnosticsPkceLabel}
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {diagnostics.pkceRequired
+                          ? t.security.sso.diagnosticsPkceEnabled
+                          : t.security.sso.diagnosticsPkceOptional}
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-                <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">
-                  {diagnostics.enabled && diagnostics.configured
-                    ? t.security.sso.callbackUrlLabel + ': ' + diagnostics.callbackUrl
-                    : t.security.sso.testDisabledHint}
-                </p>
+                <div className="min-w-0 space-y-1.5">
+                  <div className="font-medium text-foreground">
+                    {t.security.sso.diagnosticsPreviewTitle}
+                  </div>
+                  {diagnostics.previewAuthorizeUrl ? (
+                    <>
+                      <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-surface-subtle px-3 py-2">
+                        <code
+                          dir="ltr"
+                          className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground"
+                        >
+                          {diagnostics.previewAuthorizeUrl}
+                        </code>
+                        <CopyButton
+                          value={diagnostics.previewAuthorizeUrl}
+                          label={t.security.sso.diagnosticsPreviewCopyLabel}
+                          size="xs"
+                        />
+                      </div>
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[11px] font-medium text-muted-foreground">
+                          {t.security.sso.diagnosticsParamsTitle}
+                        </div>
+                        <div className="divide-y divide-border/70 rounded-xl border border-border bg-surface-subtle/50 px-3.5">
+                          {diagnostics.previewParams.map((param) => (
+                            <div
+                              key={param.key}
+                              className="flex items-start justify-between gap-3 py-1.5"
+                            >
+                              <span
+                                dir="ltr"
+                                className="shrink-0 font-mono text-[11px] font-medium text-muted-foreground"
+                              >
+                                {param.key}
+                              </span>
+                              <span
+                                dir="ltr"
+                                className="min-w-0 break-all text-end font-mono text-[11px] text-foreground"
+                              >
+                                {param.value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="rounded-xl border border-border bg-surface-subtle/50 px-3.5 py-2.5 text-[11px] text-muted-foreground">
+                      {t.security.sso.diagnosticsNoClientId}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 px-6 py-3 sm:flex-row sm:items-center sm:justify-between">
+            {diagnostics ? (
+              <p className="min-w-0 truncate text-[11px] text-muted-foreground">
+                {diagnostics.enabled && diagnostics.configured
+                  ? t.security.sso.callbackUrlLabel + ': ' + diagnostics.callbackUrl
+                  : t.security.sso.testDisabledHint}
+              </p>
+            ) : (
+              <span />
+            )}
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {diagnostics && (
                 <Button
                   type="button"
                   size="sm"
@@ -729,21 +739,19 @@ export function SsoProvidersCard({
                       : t.security.sso.launchTestButton}
                   </span>
                 </Button>
-              </div>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDiagProvider(null);
+                  setDiagnostics(null);
+                }}
+              >
+                {t.common.close}
+              </Button>
             </div>
-          ) : null}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setDiagProvider(null);
-                setDiagnostics(null);
-              }}
-            >
-              {t.common.close}
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

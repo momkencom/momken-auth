@@ -14,7 +14,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { LocaleToggle } from '@/components/console/locale-toggle';
 import { ThemeToggle } from '@/components/console/theme-toggle';
 import { useI18n } from '@/components/console/i18n-provider';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, type PasswordPolicy } from '@/lib/api';
+import {
+  DEFAULT_PASSWORD_POLICY,
+  describePasswordPolicy,
+  getPasswordPolicyErrorMessage,
+} from '@/lib/password-policy';
 
 function ResetPasswordContent() {
   const { t } = useI18n();
@@ -28,6 +33,22 @@ function ResetPasswordContent() {
   const [token, setToken] = React.useState(queryToken);
   const [newPassword, setNewPassword] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [passwordPolicy, setPasswordPolicy] = React.useState<PasswordPolicy>(
+    DEFAULT_PASSWORD_POLICY,
+  );
+
+  React.useEffect(() => {
+    let active = true;
+    void api
+      .getPasswordPolicy()
+      .then((policy) => {
+        if (active) setPasswordPolicy(policy);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (queryToken) {
@@ -54,8 +75,14 @@ function ResetPasswordContent() {
 
   async function handleConfirm(event: React.FormEvent) {
     event.preventDefault();
-    if (newPassword.length < 12) {
-      toast.error(t.auth.passwordMinError);
+    const policyError = getPasswordPolicyErrorMessage(
+      newPassword,
+      passwordPolicy,
+      t.security.policyCard,
+      { email: email.trim() || undefined },
+    );
+    if (policyError) {
+      toast.error(policyError);
       return;
     }
     setBusy(true);
@@ -153,18 +180,22 @@ function ResetPasswordContent() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="page-reset-password" className="px-1 text-xs text-muted-foreground">
-                {t.auth.newPasswordMinLabel}
+                {t.pages.account.newPasswordLabel}
               </Label>
               <Input
                 id="page-reset-password"
                 type="password"
                 dir="ltr"
                 required
-                minLength={12}
+                minLength={passwordPolicy.passwordMinLength}
+                maxLength={128}
                 className="h-11 rounded-full px-4"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
               />
+              <p className="px-1 text-[11px] text-muted-foreground">
+                {describePasswordPolicy(passwordPolicy, t.security.policyCard)}
+              </p>
             </div>
             <Button
               type="submit"

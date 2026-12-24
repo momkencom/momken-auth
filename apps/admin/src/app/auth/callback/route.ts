@@ -11,11 +11,12 @@ const SESSION_COOKIE_PATH = '/v1';
 
 interface ApiCallbackSuccess {
   ok: true;
-  intent: 'login' | 'link';
+  intent: 'login' | 'link' | 'step_up';
   provider: string;
   sessionToken?: string;
   expiresAt?: string;
   autoLinked?: boolean;
+  stepUpValidUntil?: string;
 }
 
 interface ApiCallbackError {
@@ -43,13 +44,22 @@ function isHttpsRequest(request: NextRequest): boolean {
 function renderOAuthCallbackHtml(
   success: boolean,
   errorMessage?: string,
-  meta?: { provider?: string; autoLinked?: boolean },
+  meta?: {
+    intent?: 'login' | 'link' | 'step_up';
+    provider?: string;
+    autoLinked?: boolean;
+    stepUpValidUntil?: string;
+  },
 ): string {
   const payload = success
     ? {
         type: 'OAUTH_AUTH_SUCCESS',
+        ...(meta?.intent ? { intent: meta.intent } : {}),
         ...(meta?.provider ? { provider: meta.provider } : {}),
         ...(meta?.autoLinked ? { autoLinked: true } : {}),
+        ...(meta?.stepUpValidUntil
+          ? { stepUpValidUntil: meta.stepUpValidUntil }
+          : {}),
       }
     : {
         type: 'OAUTH_AUTH_ERROR',
@@ -171,8 +181,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const response = new NextResponse(
       renderOAuthCallbackHtml(true, undefined, {
+        intent: payload.intent,
         provider: payload.provider,
         autoLinked: payload.autoLinked,
+        stepUpValidUntil: payload.stepUpValidUntil,
       }),
       {
         status: 200,

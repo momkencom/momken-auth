@@ -78,6 +78,48 @@
       "when": 1797916800000,
       "tag": "0010_security_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797920400000,
+      "tag": "0011_federation_sso",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797924000000,
+      "tag": "0012_consent_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797927600000,
+      "tag": "0013_mcp_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797931200000,
+      "tag": "0014_m2m_and_oidc_logout",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1798065600000,
+      "tag": "0015_session_and_password_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798152000000,
+      "tag": "0016_password_tuning_and_history",
+      "breakpoints": true
     }
   ]
 }

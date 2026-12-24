@@ -27,6 +27,37 @@ export interface PrincipalProfile {
   displayName: string | null;
   strongAuthRequired?: boolean;
   hasStrongAuth?: boolean;
+  hasPassword?: boolean;
+  passkeyCount?: number;
+  linkedProviders?: string[];
+  stepUpValidUntil?: string | null;
+  stepUpTtlMs?: number;
+  passwordChangedAt?: string | null;
+  passwordExpiresAt?: string | null;
+  passwordExpired?: boolean;
+}
+
+export interface PasswordPolicy {
+  passwordMinLength: number;
+  passwordRequireUppercase: boolean;
+  passwordRequireLowercase: boolean;
+  passwordRequireNumber: boolean;
+  passwordRequireSymbol: boolean;
+  passwordMinUniqueChars: number;
+  passwordMaxConsecutiveChars: number;
+  passwordDisallowUserInfo: boolean;
+  passwordDisallowCommon: boolean;
+  passwordMaxAgeDays: number;
+  passwordMinAgeHours: number;
+  passwordHistoryCount: number;
+}
+
+export interface StepUpStatus {
+  hasPassword: boolean;
+  passkeyCount: number;
+  linkedProviders: string[];
+  stepUpValidUntil: string | null;
+  stepUpTtlMs: number;
 }
 
 export type LoginResponse =
@@ -236,8 +267,14 @@ export interface PrincipalDetail {
   }>;
 }
 
-export interface SecurityPolicy {
+export interface SecurityPolicy extends PasswordPolicy {
   requireAdminStrongAuth: boolean;
+  sessionAbsoluteTtlMs: number;
+  sessionIdleTimeoutMs: number;
+  maxConcurrentSessions: number;
+  stepUpTtlMs: number;
+  passwordResetTtlMs: number;
+  emailVerificationTtlMs: number;
   updatedAt: string | null;
   updatedByPrincipalId: string | null;
 }
@@ -726,14 +763,52 @@ export const api = {
     return request<PasskeyCredential[]>('/v1/auth/passkeys');
   },
 
+  getPasswordPolicy(): Promise<PasswordPolicy> {
+    return request<PasswordPolicy>('/v1/auth/password-policy');
+  },
+
+  getStepUpStatus(): Promise<StepUpStatus> {
+    return request<StepUpStatus>('/v1/auth/step-up/status');
+  },
+
+  beginPasskeyStepUp(): Promise<PasskeyAuthenticationOptionsResult> {
+    return request<PasskeyAuthenticationOptionsResult>(
+      '/v1/auth/step-up/passkey/options',
+      { method: 'POST' },
+    );
+  },
+
+  finishPasskeyStepUp(input: {
+    challengeId: string;
+    response: PasskeyAuthenticationResponseJSON;
+  }): Promise<{ verified: true; stepUpValidUntil: string }> {
+    return request('/v1/auth/step-up/passkey/verify', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  beginSsoStepUp(
+    provider: FederationProviderKey,
+  ): Promise<{ url: string; expiresAt: string }> {
+    return request<{ url: string; expiresAt: string }>(
+      `/v1/auth/sso/${encodeURIComponent(provider)}/step-up/url`,
+      { method: 'POST' },
+    );
+  },
+
   beginPasskeyRegistration(
-    currentPassword: string,
+    currentPassword?: string,
+    authenticatorAttachment?: 'platform' | 'cross-platform',
   ): Promise<PasskeyRegistrationOptionsResult> {
     return request<PasskeyRegistrationOptionsResult>(
       '/v1/auth/passkeys/registration/options',
       {
         method: 'POST',
-        body: JSON.stringify({ currentPassword }),
+        body: JSON.stringify({
+          ...(currentPassword ? { currentPassword } : {}),
+          ...(authenticatorAttachment ? { authenticatorAttachment } : {}),
+        }),
       },
     );
   },
@@ -780,13 +855,13 @@ export const api = {
 
   revokePasskey(
     credentialId: string,
-    currentPassword: string,
+    currentPassword?: string,
   ): Promise<{ removed: true }> {
     return request(
       `/v1/auth/passkeys/${encodeURIComponent(credentialId)}/revoke`,
       {
         method: 'POST',
-        body: JSON.stringify({ currentPassword }),
+        body: JSON.stringify(currentPassword ? { currentPassword } : {}),
       },
     );
   },
@@ -957,9 +1032,11 @@ export const api = {
     return request<SecurityPolicy>('/v1/admin/security-policy');
   },
 
-  updateSecurityPolicy(input: {
-    requireAdminStrongAuth: boolean;
-  }): Promise<SecurityPolicy> {
+  updateSecurityPolicy(
+    input: Partial<
+      Omit<SecurityPolicy, 'updatedAt' | 'updatedByPrincipalId'>
+    >,
+  ): Promise<SecurityPolicy> {
     return request<SecurityPolicy>('/v1/admin/security-policy', {
       method: 'PATCH',
       body: JSON.stringify(input),

@@ -13,18 +13,19 @@ Status: implemented; the repository contains an isolated PostgreSQL 17 migration
 Run:
 
 ```bash
-pnpm run test:postgres-migrations
+npm run test:postgres-migrations
 ```
 
 The script uses `pg_virtualenv` to create and destroy a disposable PostgreSQL 17 cluster. Its current assertions verify:
 
 - A clean install through the official Drizzle migration runner.
-- Exactly 20 application tables after a clean install.
-- Nine QR login session columns and the `auth_sessions.last_activity_at` idle-timeout column.
-- Exactly 18 foreign keys, required signing-key and passkey indexes, and 11 Drizzle migration records.
+- Exactly 29 application tables after a clean install (including federation, consent policy, MCP management, and M2M token tables).
+- Nine QR login session columns, `auth_sessions.last_activity_at`, `auth_sessions.step_up_verified_at`, `federation_oauth_states.session_id`, the `application_clients` columns `consent_policy`, `grant_types_json`, and `post_logout_redirect_uris_json`, and the `security_policies` session/password policy columns.
+- Exactly 30 foreign keys, required signing-key, passkey, federation, consent, MCP, and M2M indexes, and 16 Drizzle migration records (`0000`–`0015`).
 - PostgreSQL atomic rate-limit upsert behavior.
-- Timestamp-preserving upgrades for principals, clients, credentials, email addresses, and audit events.
+- Timestamp-preserving upgrades for principals, clients, credentials, email addresses, and audit events through `0015_session_and_password_policies.sql`.
 - Existing sessions are forced to reauthenticate when the idle-timeout timestamp is introduced.
+- Existing `application_clients` rows receive safe default values (`consent_policy = 'always'`, `grant_types_json = '["authorization_code","refresh_token"]'`, `post_logout_redirect_uris_json = '[]'`).
 
 No persistent development or production database is created or modified by this test.
 
@@ -33,10 +34,10 @@ No persistent development or production database is created or modified by this 
 Apply production migrations as a controlled deployment pre-step, only after taking and verifying a recoverable backup:
 
 ```bash
-NODE_ENV=production DATABASE_URL="$DATABASE_URL" pnpm --filter @momken-auth/api db:migrate
+NODE_ENV=production DATABASE_URL="$DATABASE_URL" npm run db:migrate --workspace=apps/api
 ```
 
-Only start the API after the migration command succeeds. Runtime startup independently checks database connectivity and the required application tables. This test does not replace a production backup, restore rehearsal, disaster-recovery drill, or schema-change approval process.
+Only start the API after the migration command succeeds. Runtime startup independently checks database connectivity and the required application tables and columns. This test does not replace a production backup, restore rehearsal, disaster-recovery drill, or schema-change approval process.
 
 ## Verification boundary
 

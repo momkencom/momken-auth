@@ -18,15 +18,83 @@ describe('assertPostgresSchema', () => {
 });
 
 describe('assertPostgresSchemaColumns', () => {
-  it('accepts the required session activity, consent policy, grant types, and logout URI columns', () => {
+  it('accepts all required session, client, federation, and security policy columns', () => {
     expect(() =>
       assertPostgresSchemaColumns([
         { table_name: 'auth_sessions', column_name: 'last_activity_at' },
+        { table_name: 'auth_sessions', column_name: 'step_up_verified_at' },
         { table_name: 'application_clients', column_name: 'consent_policy' },
         { table_name: 'application_clients', column_name: 'grant_types_json' },
         {
           table_name: 'application_clients',
           column_name: 'post_logout_redirect_uris_json',
+        },
+        { table_name: 'federation_oauth_states', column_name: 'session_id' },
+        {
+          table_name: 'security_policies',
+          column_name: 'session_absolute_ttl_ms',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'session_idle_timeout_ms',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'max_concurrent_sessions',
+        },
+        { table_name: 'security_policies', column_name: 'step_up_ttl_ms' },
+        { table_name: 'security_policies', column_name: 'password_min_length' },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_require_uppercase',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_require_lowercase',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_require_number',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_require_symbol',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_min_unique_chars',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_max_consecutive_chars',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_disallow_user_info',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_disallow_common',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_max_age_days',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_min_age_hours',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_history_count',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'password_reset_ttl_ms',
+        },
+        {
+          table_name: 'security_policies',
+          column_name: 'email_verification_ttl_ms',
         },
       ]),
     ).not.toThrow();
@@ -34,7 +102,7 @@ describe('assertPostgresSchemaColumns', () => {
 
   it('rejects an old schema missing required columns', () => {
     expect(() => assertPostgresSchemaColumns([])).toThrow(
-      'Missing columns: auth_sessions.last_activity_at, application_clients.consent_policy, application_clients.grant_types_json, application_clients.post_logout_redirect_uris_json',
+      'Missing columns: auth_sessions.last_activity_at, auth_sessions.step_up_verified_at, application_clients.consent_policy',
     );
   });
 });

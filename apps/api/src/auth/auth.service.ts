@@ -16,10 +16,22 @@ import type { AuthMailer } from './email.service.js';
 import { AUTH_MAILER } from './auth.tokens.js';
 import { base32Encode, verifyTotp } from './totp.js';
 import { decryptSecret, encryptSecret } from './secret-vault.js';
-import { resolveSessionPolicy } from './session-policy.js';
+import {
+  assertPasswordNotReused,
+  recordPasswordHistory,
+} from './password-history.js';
+import {
+  enforceConcurrentSessionLimit,
+  formatTtlDuration,
+  getPasswordExpirationState,
+  getPasswordMinAgeRetryAt,
+  loadSecurityPolicy,
+  pickPublicPasswordPolicy,
+  stepUpValidUntilIso,
+  validatePasswordAgainstPolicy,
+  type PasswordPolicyConfig,
+} from './security-policy.js';
 
-const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
-const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const QR_LOGIN_TTL_MS = 2 * 60 * 1000;
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
@@ -99,6 +111,16 @@ export class AuthService {
   async register(input: RegistrationInput): Promise<{ accepted: true }> {
     const email = normalizeEmail(input.email);
     const appUrl = publicAppUrl();
+    const { policy } = await loadSecurityPolicy(
+      this.database.query.bind(this.database),
+    );
+    const passwordCheck = validatePasswordAgainstPolicy(input.password, policy, {
+      email,
+      displayName: input.displayName,
+    });
+    if (!passwordCheck.valid) {
+      throw new BadRequestException(passwordCheck.errors[0]);
+    }
     const passwordHash = await hash(input.password, ARGON2_OPTIONS);
     const now = Date.now();
     const principalId = randomUUID();
@@ -132,13 +154,14 @@ export class AuthService {
           'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
           [randomUUID(), principalId, 'password', passwordHash, now, now],
         );
+        await recordPasswordHistory(query, principalId, passwordHash, now);
         await query(
           'INSERT INTO email_verification_tokens (id, principal_id, token_hash, expires_at, consumed_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)',
           [
             randomUUID(),
             principalId,
             tokenHash,
-            now + VERIFICATION_TTL_MS,
+            now + policy.emailVerificationTtlMs,
             now,
           ],
         );
@@ -169,7 +192,7 @@ export class AuthService {
         {
           to: email,
           subject: 'Verify your Momken Auth email',
-          text: `Verify your email address by opening this link: ${link}\nThis link expires in 24 hours.`,
+          text: `Verify your email address by opening this link: ${link}\nThis link expires in ${formatTtlDuration(policy.emailVerificationTtlMs)}.`,
         },
         'email_verification',
       );
@@ -474,9 +497,11 @@ export class AuthService {
     }
 
     const sessionToken = createOpaqueToken();
-    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let expiresAt = now;
     try {
       await this.database.transaction(async (query) => {
+        const { policy } = await loadSecurityPolicy(query);
+        expiresAt = now + policy.sessionAbsoluteTtlMs;
         if (input.recoveryCode) {
           const consumedCode = await query(
             'UPDATE mfa_recovery_codes SET consumed_at = ? WHERE principal_id = ? AND code_hash = ? AND consumed_at IS NULL',
@@ -508,6 +533,12 @@ export class AuthService {
           throw new UnauthorizedException(
             'MFA challenge has already been used',
           );
+        const evictedSessions = await enforceConcurrentSessionLimit(
+          query,
+          challenge.principal_id,
+          policy.maxConcurrentSessions,
+          now,
+        );
         await query(
           'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [
@@ -528,6 +559,7 @@ export class AuthService {
             'success',
             JSON.stringify({
               method: input.code ? 'password_totp' : 'password_recovery_code',
+              ...(evictedSessions > 0 ? { evictedSessions } : {}),
             }),
             now,
           ],
@@ -554,8 +586,16 @@ export class AuthService {
   ): Promise<SessionResult> {
     const token = createOpaqueToken();
     const now = Date.now();
-    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let expiresAt = now;
     await this.database.transaction(async (query) => {
+      const { policy } = await loadSecurityPolicy(query);
+      expiresAt = now + policy.sessionAbsoluteTtlMs;
+      const evictedSessions = await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        policy.maxConcurrentSessions,
+        now,
+      );
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [randomUUID(), principalId, digest(token), expiresAt, now, now],
@@ -567,7 +607,10 @@ export class AuthService {
           principalId,
           'auth.login',
           'success',
-          JSON.stringify({ method }),
+          JSON.stringify({
+            method,
+            ...(evictedSessions > 0 ? { evictedSessions } : {}),
+          }),
           now,
         ],
       );
@@ -594,6 +637,9 @@ export class AuthService {
       const appUrl = publicAppUrl();
       const token = createOpaqueToken();
       const now = Date.now();
+      const { policy } = await loadSecurityPolicy(
+        this.database.query.bind(this.database),
+      );
       await this.database.transaction(async (query) => {
         await query(
           'UPDATE password_reset_tokens SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
@@ -605,7 +651,7 @@ export class AuthService {
             randomUUID(),
             principalId,
             digest(token),
-            now + PASSWORD_RESET_TTL_MS,
+            now + policy.passwordResetTtlMs,
             now,
           ],
         );
@@ -626,7 +672,7 @@ export class AuthService {
         {
           to: email,
           subject: 'Reset your Momken Auth password',
-          text: `Reset your password by opening this link: ${appUrl}/reset-password?token=${encodeURIComponent(token)}\nThis link expires in one hour.`,
+          text: `Reset your password by opening this link: ${appUrl}/reset-password?token=${encodeURIComponent(token)}\nThis link expires in ${formatTtlDuration(policy.passwordResetTtlMs)}.`,
         },
         'password_reset',
       );
@@ -639,7 +685,13 @@ export class AuthService {
     token: string,
     newPassword: string,
   ): Promise<{ reset: true }> {
-    const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
+    const { policy } = await loadSecurityPolicy(
+      this.database.query.bind(this.database),
+    );
+    const baselineCheck = validatePasswordAgainstPolicy(newPassword, policy);
+    if (!baselineCheck.valid) {
+      throw new BadRequestException(baselineCheck.errors[0]);
+    }
     const now = Date.now();
     const updated = await this.database.transaction(async (query) => {
       const tokens = await query<{ id: string; principal_id: string }>(
@@ -648,15 +700,57 @@ export class AuthService {
       );
       const record = tokens.rows[0];
       if (!record) return false;
+
+      const principalLookup = await query<{
+        display_name: string | null;
+        email: string | null;
+        secret_hash: string | null;
+      }>(
+        `SELECT p.display_name, e.email, c.secret_hash
+         FROM principals p
+         LEFT JOIN email_addresses e ON e.principal_id = p.id
+         LEFT JOIN credentials c ON c.principal_id = p.id AND c.kind = 'password'
+         WHERE p.id = ? LIMIT 1`,
+        [record.principal_id],
+      );
+      const principalInfo = principalLookup.rows[0];
+      const contextualCheck = validatePasswordAgainstPolicy(
+        newPassword,
+        policy,
+        {
+          email: principalInfo?.email,
+          displayName: principalInfo?.display_name,
+        },
+      );
+      if (!contextualCheck.valid) {
+        throw new BadRequestException(contextualCheck.errors[0]);
+      }
+
+      await assertPasswordNotReused(
+        query,
+        record.principal_id,
+        newPassword,
+        policy.passwordHistoryCount,
+        principalInfo?.secret_hash,
+      );
+
+      const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
       const consumed = await query(
         'UPDATE password_reset_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
         [now, record.id],
       );
       if (consumed.rowCount !== 1) return false;
-      await query(
+      const credentialUpdate = await query(
         "UPDATE credentials SET secret_hash = ?, updated_at = ? WHERE principal_id = ? AND kind = 'password'",
         [passwordHash, now, record.principal_id],
       );
+      if (credentialUpdate.rowCount === 0) {
+        await query(
+          'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [randomUUID(), record.principal_id, 'password', passwordHash, now, now],
+        );
+      }
+      await recordPasswordHistory(query, record.principal_id, passwordHash, now);
       await query(
         'UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL',
         [now, record.principal_id],
@@ -690,19 +784,23 @@ export class AuthService {
     return { reset: true };
   }
 
-  async authenticateSession(
-    token: string,
-  ): Promise<{ principalId: string; role: string }> {
+  async authenticateSession(token: string): Promise<{
+    principalId: string;
+    role: string;
+    sessionId: string;
+    stepUpVerifiedAt: number | null;
+  }> {
     const now = Date.now();
-    const policy = resolveSessionPolicy();
     const session = await this.database.transaction(async (query) => {
+      const { policy } = await loadSecurityPolicy(query);
       const sessions = await query<{
         id: string;
         principal_id: string;
         role: string;
         last_activity_at: number;
+        step_up_verified_at: number | null;
       }>(
-        `SELECT s.id, s.principal_id, s.last_activity_at, p.role
+        `SELECT s.id, s.principal_id, s.last_activity_at, s.step_up_verified_at, p.role
          FROM auth_sessions s
          INNER JOIN principals p ON p.id = s.principal_id
          WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND p.status = 'active' LIMIT 1`,
@@ -710,7 +808,7 @@ export class AuthService {
       );
       const current = sessions.rows[0];
       if (!current) return null;
-      if (current.last_activity_at <= now - policy.idleTimeoutMs) {
+      if (current.last_activity_at <= now - policy.sessionIdleTimeoutMs) {
         await query(
           'UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL',
           [now, current.id],
@@ -719,13 +817,22 @@ export class AuthService {
       }
       const refreshed = await query(
         'UPDATE auth_sessions SET last_activity_at = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND last_activity_at > ?',
-        [now, current.id, now, now - policy.idleTimeoutMs],
+        [now, current.id, now, now - policy.sessionIdleTimeoutMs],
       );
       if (refreshed.rowCount !== 1) return null;
       return current;
     });
     if (!session) throw new UnauthorizedException('Invalid session');
-    return { principalId: session.principal_id, role: session.role };
+    return {
+      principalId: session.principal_id,
+      role: session.role,
+      sessionId: session.id,
+      stepUpVerifiedAt:
+        session.step_up_verified_at === null ||
+        session.step_up_verified_at === undefined
+          ? null
+          : Number(session.step_up_verified_at),
+    };
   }
 
   async hasStrongAuthFactor(principalId: string): Promise<boolean> {
@@ -751,13 +858,71 @@ export class AuthService {
     return Boolean(rows.rows[0]?.require_admin_strong_auth);
   }
 
-  async getPrincipalProfile(principalId: string): Promise<{
+  async getPasswordPolicy(): Promise<PasswordPolicyConfig> {
+    const { policy } = await loadSecurityPolicy(
+      this.database.query.bind(this.database),
+    );
+    return pickPublicPasswordPolicy(policy);
+  }
+
+  async getStepUpStatus(
+    principalId: string,
+    sessionId: string,
+  ): Promise<{
+    hasPassword: boolean;
+    passkeyCount: number;
+    linkedProviders: string[];
+    stepUpValidUntil: string | null;
+    stepUpTtlMs: number;
+  }> {
+    const [{ policy }, passwordRows, passkeyRows, identityRows, sessionRows] =
+      await Promise.all([
+        loadSecurityPolicy(this.database.query.bind(this.database)),
+        this.database.query<{ id: string }>(
+          "SELECT id FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+          [principalId],
+        ),
+        this.database.query<{ id: string }>(
+          'SELECT id FROM passkey_credentials WHERE principal_id = ?',
+          [principalId],
+        ),
+        this.database.query<{ provider: string }>(
+          'SELECT provider FROM external_identities WHERE principal_id = ? ORDER BY linked_at ASC',
+          [principalId],
+        ),
+        this.database.query<{ step_up_verified_at: number | null }>(
+          'SELECT step_up_verified_at FROM auth_sessions WHERE id = ? AND principal_id = ? AND revoked_at IS NULL LIMIT 1',
+          [sessionId, principalId],
+        ),
+      ]);
+    const verifiedAt = sessionRows.rows[0]?.step_up_verified_at ?? null;
+    return {
+      hasPassword: passwordRows.rows.length > 0,
+      passkeyCount: passkeyRows.rows.length,
+      linkedProviders: identityRows.rows.map((row) => row.provider),
+      stepUpValidUntil: stepUpValidUntilIso(verifiedAt, policy.stepUpTtlMs),
+      stepUpTtlMs: policy.stepUpTtlMs,
+    };
+  }
+
+  async getPrincipalProfile(
+    principalId: string,
+    sessionId?: string,
+  ): Promise<{
     principalId: string;
     role: string;
     email: string | null;
     displayName: string | null;
     strongAuthRequired: boolean;
     hasStrongAuth: boolean;
+    hasPassword: boolean;
+    passkeyCount: number;
+    linkedProviders: string[];
+    stepUpValidUntil: string | null;
+    stepUpTtlMs: number;
+    passwordChangedAt: string | null;
+    passwordExpiresAt: string | null;
+    passwordExpired: boolean;
   }> {
     const rows = await this.database.query<{
       id: string;
@@ -773,17 +938,56 @@ export class AuthService {
     );
     const record = rows.rows[0];
     if (!record) throw new UnauthorizedException('Invalid session');
-    const [policyRequired, hasStrongAuth] = await Promise.all([
-      this.isAdminStrongAuthRequired(),
+    const [
+      { policy },
+      hasStrongAuth,
+      passwordRows,
+      passkeyRows,
+      identityRows,
+      sessionRows,
+    ] = await Promise.all([
+      loadSecurityPolicy(this.database.query.bind(this.database)),
       this.hasStrongAuthFactor(principalId),
+      this.database.query<{ id: string; updated_at: number | string | null }>(
+        "SELECT id, updated_at FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+        [principalId],
+      ),
+      this.database.query<{ id: string }>(
+        'SELECT id FROM passkey_credentials WHERE principal_id = ?',
+        [principalId],
+      ),
+      this.database.query<{ provider: string }>(
+        'SELECT provider FROM external_identities WHERE principal_id = ? ORDER BY linked_at ASC',
+        [principalId],
+      ),
+      sessionId
+        ? this.database.query<{ step_up_verified_at: number | null }>(
+            'SELECT step_up_verified_at FROM auth_sessions WHERE id = ? AND principal_id = ? AND revoked_at IS NULL LIMIT 1',
+            [sessionId, principalId],
+          )
+        : Promise.resolve({
+            rows: [] as Array<{ step_up_verified_at: number | null }>,
+          }),
     ]);
+    const verifiedAt = sessionRows.rows[0]?.step_up_verified_at ?? null;
+    const passwordExpiration = getPasswordExpirationState(
+      passwordRows.rows[0]?.updated_at,
+      policy.passwordMaxAgeDays,
+    );
     return {
       principalId: record.id,
       role: record.role,
       email: record.email,
       displayName: record.display_name,
-      strongAuthRequired: record.role === 'admin' && policyRequired,
+      strongAuthRequired:
+        record.role === 'admin' && policy.requireAdminStrongAuth,
       hasStrongAuth,
+      hasPassword: passwordRows.rows.length > 0,
+      passkeyCount: passkeyRows.rows.length,
+      linkedProviders: identityRows.rows.map((row) => row.provider),
+      stepUpValidUntil: stepUpValidUntilIso(verifiedAt, policy.stepUpTtlMs),
+      stepUpTtlMs: policy.stepUpTtlMs,
+      ...passwordExpiration,
     };
   }
 
@@ -859,6 +1063,7 @@ export class AuthService {
         'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
         [randomUUID(), principalId, 'password', passwordHash, now, now],
       );
+      await recordPasswordHistory(query, principalId, passwordHash, now);
       await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
         [
@@ -1150,6 +1355,9 @@ export class AuthService {
       const appUrl = publicAppUrl();
       const verificationToken = createOpaqueToken();
       const now = Date.now();
+      const { policy } = await loadSecurityPolicy(
+        this.database.query.bind(this.database),
+      );
       await this.database.transaction(async (query) => {
         await query(
           'UPDATE email_verification_tokens SET consumed_at = ? WHERE principal_id = ? AND consumed_at IS NULL',
@@ -1161,7 +1369,7 @@ export class AuthService {
             randomUUID(),
             record.id,
             digest(verificationToken),
-            now + VERIFICATION_TTL_MS,
+            now + policy.emailVerificationTtlMs,
             now,
           ],
         );
@@ -1183,7 +1391,7 @@ export class AuthService {
         {
           to: email,
           subject: 'Verify your Momken Auth email',
-          text: `Verify your email address by opening this link: ${link}\nThis link expires in 24 hours.`,
+          text: `Verify your email address by opening this link: ${link}\nThis link expires in ${formatTtlDuration(policy.emailVerificationTtlMs)}.`,
         },
         'email_verification',
       );
@@ -1233,11 +1441,23 @@ export class AuthService {
         'New password must be different from current password',
       );
     }
-    const credentials = await this.database.query<{ secret_hash: string }>(
-      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
-      [principalId],
-    );
-    const credential = credentials.rows[0];
+    const [{ policy }, principalLookup] = await Promise.all([
+      loadSecurityPolicy(this.database.query.bind(this.database)),
+      this.database.query<{
+        secret_hash: string;
+        updated_at: number | string | null;
+        display_name: string | null;
+        email: string | null;
+      }>(
+        `SELECT c.secret_hash, c.updated_at, p.display_name, e.email
+         FROM credentials c
+         INNER JOIN principals p ON p.id = c.principal_id
+         LEFT JOIN email_addresses e ON e.principal_id = p.id
+         WHERE c.principal_id = ? AND c.kind = 'password' LIMIT 1`,
+        [principalId],
+      ),
+    ]);
+    const credential = principalLookup.rows[0];
     if (
       !credential ||
       !(await verify(credential.secret_hash, currentPassword).catch(
@@ -1247,13 +1467,41 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
 
-    const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
     const now = Date.now();
+    const minAgeRetryAt = getPasswordMinAgeRetryAt(
+      credential.updated_at,
+      policy.passwordMinAgeHours,
+      policy.passwordMaxAgeDays,
+      now,
+    );
+    if (minAgeRetryAt) {
+      throw new BadRequestException(
+        `Password was changed recently and cannot be changed again until ${minAgeRetryAt.toISOString()}`,
+      );
+    }
+
+    const passwordCheck = validatePasswordAgainstPolicy(newPassword, policy, {
+      email: credential.email,
+      displayName: credential.display_name,
+    });
+    if (!passwordCheck.valid) {
+      throw new BadRequestException(passwordCheck.errors[0]);
+    }
+
+    const passwordHash = await hash(newPassword, ARGON2_OPTIONS);
     await this.database.transaction(async (query) => {
+      await assertPasswordNotReused(
+        query,
+        principalId,
+        newPassword,
+        policy.passwordHistoryCount,
+        credential.secret_hash,
+      );
       await query(
         "UPDATE credentials SET secret_hash = ?, updated_at = ? WHERE principal_id = ? AND kind = 'password'",
         [passwordHash, now, principalId],
       );
+      await recordPasswordHistory(query, principalId, passwordHash, now);
       await query(
         'UPDATE auth_sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL AND token_hash <> ?',
         [now, principalId, digest(currentSessionToken)],
@@ -1542,10 +1790,12 @@ export class AuthService {
     }
 
     const sessionToken = createOpaqueToken();
-    const sessionExpiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let sessionExpiresAt = now;
     const principalId = record.approved_by_principal_id;
 
     await this.database.transaction(async (query) => {
+      const { policy } = await loadSecurityPolicy(query);
+      sessionExpiresAt = now + policy.sessionAbsoluteTtlMs;
       const principalRow = await query<{ status: string }>(
         'SELECT status FROM principals WHERE id = ? LIMIT 1',
         [principalId],
@@ -1560,6 +1810,12 @@ export class AuthService {
       if (consumed.rowCount !== 1) {
         throw new UnauthorizedException('QR sign-in session already consumed');
       }
+      const evictedSessions = await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        policy.maxConcurrentSessions,
+        now,
+      );
       await query(
         'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
         [
@@ -1578,7 +1834,11 @@ export class AuthService {
           principalId,
           'auth.login',
           'success',
-          JSON.stringify({ method: 'qr_code', qrSessionId: record.id }),
+          JSON.stringify({
+            method: 'qr_code',
+            qrSessionId: record.id,
+            ...(evictedSessions > 0 ? { evictedSessions } : {}),
+          }),
           now,
         ],
       );

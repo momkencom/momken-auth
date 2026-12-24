@@ -1,5 +1,7 @@
 import {
+  IsIn,
   IsObject,
+  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
@@ -11,10 +13,15 @@ import type {
 } from '@simplewebauthn/server';
 
 export class PasskeyRegistrationOptionsDto {
+  @IsOptional()
   @IsString()
-  @MinLength(12)
+  @MinLength(1)
   @MaxLength(128)
-  currentPassword!: string;
+  currentPassword?: string;
+
+  @IsOptional()
+  @IsIn(['platform', 'cross-platform'])
+  authenticatorAttachment?: 'platform' | 'cross-platform';
 }
 
 export class PasskeyRegistrationFinishDto {
@@ -39,10 +46,11 @@ export class PasskeyAuthenticationFinishDto {
 }
 
 export class PasskeyRevokeDto {
+  @IsOptional()
   @IsString()
-  @MinLength(12)
+  @MinLength(1)
   @MaxLength(128)
-  currentPassword!: string;
+  currentPassword?: string;
 }
 
 export class PasskeyRenameDto {

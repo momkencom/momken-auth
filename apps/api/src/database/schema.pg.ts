@@ -119,6 +119,7 @@ export const authSessions = pgTable('auth_sessions', {
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
   lastActivityAt: bigint('last_activity_at', { mode: 'number' }).notNull(),
+  stepUpVerifiedAt: bigint('step_up_verified_at', { mode: 'number' }),
   revokedAt: bigint('revoked_at', { mode: 'number' }),
   createdAt: bigint('created_at', { mode: 'number' }).notNull(),
 });
@@ -269,12 +270,78 @@ export const securityPolicies = pgTable('security_policies', {
   requireAdminStrongAuth: boolean('require_admin_strong_auth')
     .notNull()
     .default(false),
+  sessionAbsoluteTtlMs: bigint('session_absolute_ttl_ms', { mode: 'number' })
+    .notNull()
+    .default(43_200_000),
+  sessionIdleTimeoutMs: bigint('session_idle_timeout_ms', { mode: 'number' })
+    .notNull()
+    .default(1_800_000),
+  maxConcurrentSessions: integer('max_concurrent_sessions')
+    .notNull()
+    .default(10),
+  stepUpTtlMs: bigint('step_up_ttl_ms', { mode: 'number' })
+    .notNull()
+    .default(300_000),
+  passwordMinLength: integer('password_min_length').notNull().default(12),
+  passwordRequireUppercase: boolean('password_require_uppercase')
+    .notNull()
+    .default(false),
+  passwordRequireLowercase: boolean('password_require_lowercase')
+    .notNull()
+    .default(false),
+  passwordRequireNumber: boolean('password_require_number')
+    .notNull()
+    .default(false),
+  passwordRequireSymbol: boolean('password_require_symbol')
+    .notNull()
+    .default(false),
+  passwordMinUniqueChars: integer('password_min_unique_chars')
+    .notNull()
+    .default(0),
+  passwordMaxConsecutiveChars: integer('password_max_consecutive_chars')
+    .notNull()
+    .default(0),
+  passwordDisallowUserInfo: boolean('password_disallow_user_info')
+    .notNull()
+    .default(false),
+  passwordDisallowCommon: boolean('password_disallow_common')
+    .notNull()
+    .default(false),
+  passwordMaxAgeDays: integer('password_max_age_days').notNull().default(0),
+  passwordMinAgeHours: integer('password_min_age_hours').notNull().default(0),
+  passwordHistoryCount: integer('password_history_count').notNull().default(0),
+  passwordResetTtlMs: bigint('password_reset_ttl_ms', { mode: 'number' })
+    .notNull()
+    .default(3_600_000),
+  emailVerificationTtlMs: bigint('email_verification_ttl_ms', {
+    mode: 'number',
+  })
+    .notNull()
+    .default(86_400_000),
   updatedByPrincipalId: text('updated_by_principal_id').references(
     () => principals.id,
     { onDelete: 'set null' },
   ),
   updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
 });
+
+export const passwordHistory = pgTable(
+  'password_history',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    secretHash: text('secret_hash').notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    index('password_history_principal_created_idx').on(
+      table.principalId,
+      table.createdAt,
+    ),
+  ],
+);
 
 export const federationProviders = pgTable('federation_providers', {
   id: text('id').primaryKey(),
@@ -326,6 +393,9 @@ export const federationOAuthStates = pgTable('federation_oauth_states', {
   codeVerifier: text('code_verifier').notNull(),
   intent: text('intent').notNull(),
   principalId: text('principal_id').references(() => principals.id, {
+    onDelete: 'cascade',
+  }),
+  sessionId: text('session_id').references(() => authSessions.id, {
     onDelete: 'cascade',
   }),
   expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),

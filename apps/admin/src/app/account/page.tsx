@@ -50,6 +50,10 @@ import { ConnectedAccountsCard } from '@/components/console/connected-accounts-c
 import { CopyButton } from '@/components/console/copy-button';
 import { InlineSignInForm } from '@/components/console/inline-sign-in-card';
 import { LocaleToggle } from '@/components/console/locale-toggle';
+import {
+  PasskeyEnrollDialog,
+  PasskeyQuickAction,
+} from '@/components/console/passkey-enroll-dialog';
 import { PasskeysCard } from '@/components/console/passkeys-card';
 import { QrCodeDisplay } from '@/components/console/qr-code-display';
 import { ThemeToggle } from '@/components/console/theme-toggle';
@@ -59,6 +63,7 @@ import {
   ApiError,
   type LinkedIdentityItem,
   type PasskeyCredential,
+  type PasswordPolicy,
   type PrincipalProfile,
   type SessionItem,
   type TotpEnrollResult,
@@ -66,6 +71,11 @@ import {
   type UserOAuthGrant,
 } from '@/lib/api';
 import { formatRelativeTime, formatTimestamp, truncateId } from '@/lib/format';
+import {
+  DEFAULT_PASSWORD_POLICY,
+  describePasswordPolicy,
+  getPasswordPolicyErrorMessage,
+} from '@/lib/password-policy';
 
 type AccountTab = 'profile' | 'security' | 'sessions' | 'apps';
 
@@ -85,6 +95,9 @@ export default function AccountPortalPage() {
     LinkedIdentityItem[]
   >([]);
   const [grants, setGrants] = React.useState<UserOAuthGrant[]>([]);
+  const [passwordPolicy, setPasswordPolicy] = React.useState<PasswordPolicy>(
+    DEFAULT_PASSWORD_POLICY,
+  );
   const [refreshing, setRefreshing] = React.useState(false);
 
   // Profile & password forms
@@ -105,7 +118,8 @@ export default function AccountPortalPage() {
     null,
   );
 
-  // TOTP flows
+  // TOTP & Passkey flows
+  const [passkeyEnrollOpen, setPasskeyEnrollOpen] = React.useState(false);
   const [enrollOpen, setEnrollOpen] = React.useState(false);
   const [enrollPassword, setEnrollPassword] = React.useState('');
   const [enrollData, setEnrollData] = React.useState<TotpEnrollResult | null>(
@@ -141,19 +155,27 @@ export default function AccountPortalPage() {
       setProfile(me);
       setDisplayName(me.displayName ?? '');
 
-      const [sessionsRes, totpRes, passkeysRes, grantsRes, identitiesRes] =
-        await Promise.all([
-          api.listSessions(),
-          api.getTotpStatus(),
-          api.listPasskeys(),
-          api.listMyGrants(),
-          api.listLinkedIdentities().catch(() => ({ identities: [] })),
-        ]);
+      const [
+        sessionsRes,
+        totpRes,
+        passkeysRes,
+        grantsRes,
+        identitiesRes,
+        policyRes,
+      ] = await Promise.all([
+        api.listSessions(),
+        api.getTotpStatus(),
+        api.listPasskeys(),
+        api.listMyGrants(),
+        api.listLinkedIdentities().catch(() => ({ identities: [] })),
+        api.getPasswordPolicy().catch(() => DEFAULT_PASSWORD_POLICY),
+      ]);
       setSessions(sessionsRes.sessions);
       setTotpStatus(totpRes);
       setPasskeys(passkeysRes);
       setGrants(grantsRes.grants);
       setLinkedIdentities(identitiesRes.identities);
+      setPasswordPolicy(policyRes);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setProfile(null);
@@ -205,8 +227,14 @@ export default function AccountPortalPage() {
 
   async function handleChangePassword(event: React.FormEvent) {
     event.preventDefault();
-    if (newPassword.length < 12) {
-      toast.error(t.auth.passwordMinError);
+    const policyError = getPasswordPolicyErrorMessage(
+      newPassword,
+      passwordPolicy,
+      t.security.policyCard,
+      { email: profile?.email, displayName: profile?.displayName },
+    );
+    if (policyError) {
+      toast.error(policyError);
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -531,136 +559,217 @@ export default function AccountPortalPage() {
                 transition={{ duration: 0.16, ease: 'easeOut' }}
               >
                 {activeTab === 'profile' && (
-                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                    <Card className="gap-4 py-5 shadow-none">
-                      <CardHeader className="px-5 pb-0">
-                        <CardTitle className="font-heading text-base font-semibold">
-                          {t.pages.account.profileCardTitle}
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          {t.pages.account.profileCardDesc}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="px-5 pt-0">
-                        <form
-                          onSubmit={handleUpdateProfile}
-                          className="space-y-4 border-t border-border/70 pt-4"
-                        >
-                          <div className="space-y-1.5">
-                            <Label>{t.security.emailLabel}</Label>
-                            <Input
-                              dir="ltr"
-                              disabled
-                              value={profile.email ?? ''}
-                              className="font-mono text-xs"
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="acct-display-name">
-                              {t.pages.account.displayNameLabel}
-                            </Label>
-                            <Input
-                              id="acct-display-name"
-                              required
-                              minLength={1}
-                              maxLength={120}
-                              value={displayName}
-                              onChange={(event) =>
-                                setDisplayName(event.target.value)
-                              }
-                            />
-                          </div>
-                          <Button
-                            type="submit"
-                            className="min-h-[44px] w-full sm:w-auto"
-                            disabled={savingProfile}
-                          >
-                            {savingProfile
-                              ? t.common.saving
-                              : t.pages.account.updateProfileButton}
-                          </Button>
-                        </form>
-                      </CardContent>
-                    </Card>
+                  <div className="space-y-6">
+                    {profile.passwordExpired && (
+                      <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3.5 text-sm text-foreground">
+                        <div className="font-heading font-semibold text-destructive">
+                          {t.pages.account.passwordExpiredBannerTitle}
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                          {t.pages.account.passwordExpiredBannerDesc}
+                        </p>
+                      </div>
+                    )}
 
-                    <Card className="gap-4 py-5 shadow-none">
-                      <CardHeader className="px-5 pb-0">
-                        <CardTitle className="font-heading text-base font-semibold">
-                          {t.pages.account.passwordCardTitle}
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          {t.pages.account.passwordCardDesc}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="px-5 pt-0">
-                        <form
-                          onSubmit={handleChangePassword}
-                          className="space-y-3 border-t border-border/70 pt-4"
-                        >
-                          <div className="space-y-1.5">
-                            <Label htmlFor="acct-cur-pw">
-                              {t.pages.account.currentPasswordLabel}
-                            </Label>
-                            <Input
-                              id="acct-cur-pw"
-                              type="password"
-                              dir="ltr"
-                              required
-                              value={currentPassword}
-                              onChange={(event) =>
-                                setCurrentPassword(event.target.value)
-                              }
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="acct-new-pw">
-                              {t.pages.account.newPasswordLabel}
-                            </Label>
-                            <Input
-                              id="acct-new-pw"
-                              type="password"
-                              dir="ltr"
-                              required
-                              minLength={12}
-                              value={newPassword}
-                              onChange={(event) =>
-                                setNewPassword(event.target.value)
-                              }
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="acct-confirm-pw">
-                              {t.pages.account.confirmPasswordLabel}
-                            </Label>
-                            <Input
-                              id="acct-confirm-pw"
-                              type="password"
-                              dir="ltr"
-                              required
-                              minLength={12}
-                              value={confirmNewPassword}
-                              onChange={(event) =>
-                                setConfirmNewPassword(event.target.value)
-                              }
-                            />
-                          </div>
-                          <Button
-                            type="submit"
-                            className="min-h-[44px] w-full sm:w-auto"
-                            disabled={changingPassword}
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                      <Card className="gap-4 py-5 shadow-none">
+                        <CardHeader className="px-5 pb-0">
+                          <CardTitle className="font-heading text-base font-semibold">
+                            {t.pages.account.profileCardTitle}
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            {t.pages.account.profileCardDesc}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="px-5 pt-0">
+                          <form
+                            onSubmit={handleUpdateProfile}
+                            className="space-y-4 border-t border-border/70 pt-4"
                           >
-                            {changingPassword
-                              ? t.common.saving
-                              : t.pages.account.changePasswordButton}
-                          </Button>
-                        </form>
-                      </CardContent>
-                    </Card>
+                            <div className="space-y-1.5">
+                              <Label>{t.security.emailLabel}</Label>
+                              <Input
+                                dir="ltr"
+                                disabled
+                                value={profile.email ?? ''}
+                                className="font-mono text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="acct-display-name">
+                                {t.pages.account.displayNameLabel}
+                              </Label>
+                              <Input
+                                id="acct-display-name"
+                                required
+                                minLength={1}
+                                maxLength={120}
+                                value={displayName}
+                                onChange={(event) =>
+                                  setDisplayName(event.target.value)
+                                }
+                              />
+                            </div>
+                            <Button
+                              type="submit"
+                              className="min-h-[44px] w-full sm:w-auto"
+                              disabled={savingProfile}
+                            >
+                              {savingProfile
+                                ? t.common.saving
+                                : t.pages.account.updateProfileButton}
+                            </Button>
+                          </form>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="gap-4 py-5 shadow-none">
+                        <CardHeader className="px-5 pb-0">
+                          <CardTitle className="font-heading text-base font-semibold">
+                            {t.pages.account.passwordCardTitle}
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            {t.pages.account.passwordCardDesc}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="px-5 pt-0">
+                          <form
+                            onSubmit={handleChangePassword}
+                            className="space-y-3 border-t border-border/70 pt-4"
+                          >
+                            <div className="grid gap-2 rounded-xl border border-border/70 bg-surface-subtle/60 px-3 py-2.5 text-xs sm:grid-cols-2">
+                              <div>
+                                <span className="text-muted-foreground">
+                                  {t.pages.account.passwordLastChangedLabel}:{' '}
+                                </span>
+                                <span className="font-medium text-foreground tabular-nums">
+                                  {profile.passwordChangedAt
+                                    ? formatTimestamp(
+                                        profile.passwordChangedAt,
+                                        locale,
+                                      )
+                                    : '—'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-muted-foreground">
+                                  {t.pages.account.passwordExpiresAtLabel}:{' '}
+                                </span>
+                                <span
+                                  className={
+                                    profile.passwordExpired
+                                      ? 'font-medium text-destructive tabular-nums'
+                                      : 'font-medium text-foreground tabular-nums'
+                                  }
+                                >
+                                  {profile.passwordExpiresAt
+                                    ? formatTimestamp(
+                                        profile.passwordExpiresAt,
+                                        locale,
+                                      )
+                                    : t.pages.account.passwordNeverExpires}
+                                </span>
+                              </div>
+                            </div>
+
+                            {(passwordPolicy.passwordHistoryCount > 0 ||
+                              passwordPolicy.passwordMinAgeHours > 0) && (
+                              <div className="space-y-1 text-[11px] text-muted-foreground">
+                                {passwordPolicy.passwordHistoryCount > 0 && (
+                                  <p>
+                                    {t.pages.account.passwordHistoryNotice(
+                                      passwordPolicy.passwordHistoryCount,
+                                    )}
+                                  </p>
+                                )}
+                                {passwordPolicy.passwordMinAgeHours > 0 &&
+                                  !profile.passwordExpired && (
+                                    <p>
+                                      {t.pages.account.passwordMinAgeNotice(
+                                        passwordPolicy.passwordMinAgeHours,
+                                      )}
+                                    </p>
+                                  )}
+                              </div>
+                            )}
+
+                            <div className="space-y-1.5">
+                              <Label htmlFor="acct-cur-pw">
+                                {t.pages.account.currentPasswordLabel}
+                              </Label>
+                              <Input
+                                id="acct-cur-pw"
+                                type="password"
+                                dir="ltr"
+                                required
+                                value={currentPassword}
+                                onChange={(event) =>
+                                  setCurrentPassword(event.target.value)
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="acct-new-pw">
+                                {t.pages.account.newPasswordLabel}
+                              </Label>
+                              <Input
+                                id="acct-new-pw"
+                                type="password"
+                                dir="ltr"
+                                required
+                                minLength={passwordPolicy.passwordMinLength}
+                                maxLength={128}
+                                value={newPassword}
+                                onChange={(event) =>
+                                  setNewPassword(event.target.value)
+                                }
+                              />
+                              <p className="text-[11px] text-muted-foreground">
+                                {describePasswordPolicy(
+                                  passwordPolicy,
+                                  t.security.policyCard,
+                                )}
+                              </p>
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="acct-confirm-pw">
+                                {t.pages.account.confirmPasswordLabel}
+                              </Label>
+                              <Input
+                                id="acct-confirm-pw"
+                                type="password"
+                                dir="ltr"
+                                required
+                                minLength={passwordPolicy.passwordMinLength}
+                                maxLength={128}
+                                value={confirmNewPassword}
+                                onChange={(event) =>
+                                  setConfirmNewPassword(event.target.value)
+                                }
+                              />
+                            </div>
+                            <Button
+                              type="submit"
+                              className="min-h-[44px] w-full sm:w-auto"
+                              disabled={changingPassword}
+                            >
+                              {changingPassword
+                                ? t.common.saving
+                                : t.pages.account.changePasswordButton}
+                            </Button>
+                          </form>
+                        </CardContent>
+                      </Card>
+                    </div>
                   </div>
                 )}
 
                 {activeTab === 'security' && (
                   <div className="space-y-6">
+                    <PasskeyQuickAction
+                      passkeyCount={passkeys.length}
+                      onEnroll={() => setPasskeyEnrollOpen(true)}
+                    />
                     <Card className="gap-4 py-5 shadow-none">
                       <CardHeader className="flex flex-col gap-3 px-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
                         <div>
@@ -752,6 +861,12 @@ export default function AccountPortalPage() {
                       loading={refreshing}
                       passkeys={passkeys}
                       onRefresh={() => loadAccount(true)}
+                    />
+
+                    <PasskeyEnrollDialog
+                      open={passkeyEnrollOpen}
+                      onOpenChange={setPasskeyEnrollOpen}
+                      onEnrolled={() => loadAccount(true)}
                     />
 
                     <ConnectedAccountsCard

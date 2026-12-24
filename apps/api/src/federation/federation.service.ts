@@ -18,7 +18,11 @@ import {
   encryptSecret,
   isEncryptionKeyConfigured,
 } from '../auth/secret-vault.js';
-import { resolveSessionPolicy } from '../auth/session-policy.js';
+import {
+  enforceConcurrentSessionLimit,
+  loadSecurityPolicy,
+  stepUpValidUntilIso,
+} from '../auth/security-policy.js';
 import { DatabaseService } from '../database/database.service.js';
 import {
   FEDERATION_OAUTH_CLIENT,
@@ -53,6 +57,7 @@ interface OAuthStateRow {
   code_verifier: string;
   intent: string;
   principal_id: string | null;
+  session_id: string | null;
   expires_at: number;
   consumed_at: number | null;
 }
@@ -126,6 +131,12 @@ export type FederationCallbackResult =
       ok: true;
       intent: 'link';
       provider: FederationProviderKey;
+    }
+  | {
+      ok: true;
+      intent: 'step_up';
+      provider: FederationProviderKey;
+      stepUpValidUntil: string;
     };
 
 function sha256Hex(value: string): string {
@@ -610,12 +621,29 @@ export class FederationService {
 
   async beginAuthorization(
     providerParam: string,
-    intent: 'login' | 'link',
+    intent: 'login' | 'link' | 'step_up',
     principalId?: string,
+    sessionId?: string,
   ): Promise<{ url: string; nonce: string; expiresAt: Date }> {
     const provider = this.assertValidProvider(providerParam);
     if (intent === 'link' && !principalId) {
       throw new UnauthorizedException('Authentication required to link account');
+    }
+    if (intent === 'step_up') {
+      if (!principalId || !sessionId) {
+        throw new UnauthorizedException(
+          'Active session required for step-up verification',
+        );
+      }
+      const linked = await this.database.query<{ id: string }>(
+        'SELECT id FROM external_identities WHERE principal_id = ? AND provider = ? LIMIT 1',
+        [principalId, provider],
+      );
+      if (linked.rows.length === 0) {
+        throw new BadRequestException(
+          `${provider === 'google' ? 'Google' : 'GitHub'} is not linked to your account`,
+        );
+      }
     }
 
     const config = await this.loadActiveProviderConfig(provider);
@@ -639,8 +667,8 @@ export class FederationService {
     await this.database.query(
       `INSERT INTO federation_oauth_states (
          id, state_hash, nonce_hash, provider, code_verifier,
-         intent, principal_id, expires_at, consumed_at, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+         intent, principal_id, session_id, expires_at, consumed_at, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
       [
         randomUUID(),
         sha256Hex(state),
@@ -648,7 +676,8 @@ export class FederationService {
         provider,
         pkce.verifier,
         intent,
-        intent === 'link' ? (principalId ?? null) : null,
+        intent === 'link' || intent === 'step_up' ? (principalId ?? null) : null,
+        intent === 'step_up' ? (sessionId ?? null) : null,
         expiresAt,
         now,
       ],
@@ -784,6 +813,20 @@ export class FederationService {
       }
       await this.linkIdentity(consumedState.principal_id, provider, profile, now);
       return { ok: true, intent: 'link', provider };
+    }
+
+    if (consumedState.intent === 'step_up') {
+      if (!consumedState.principal_id || !consumedState.session_id) {
+        throw new UnauthorizedException('Missing step-up session context');
+      }
+      const stepUpValidUntil = await this.completeStepUp(
+        consumedState.principal_id,
+        consumedState.session_id,
+        provider,
+        profile,
+        now,
+      );
+      return { ok: true, intent: 'step_up', provider, stepUpValidUntil };
     }
 
     const loginSession = await this.completeLogin(
@@ -977,6 +1020,77 @@ export class FederationService {
     });
   }
 
+  private async completeStepUp(
+    principalId: string,
+    sessionId: string,
+    provider: FederationProviderKey,
+    profile: FederationProfile,
+    now: number,
+  ): Promise<string> {
+    return this.database.transaction(async (query) => {
+      const principalRow = await query<{ status: string }>(
+        'SELECT status FROM principals WHERE id = ? LIMIT 1',
+        [principalId],
+      );
+      if (principalRow.rows[0]?.status !== 'active') {
+        throw new UnauthorizedException('Account is inactive');
+      }
+      const identityRow = await query<{ id: string; principal_id: string }>(
+        'SELECT id, principal_id FROM external_identities WHERE provider = ? AND provider_user_id = ? LIMIT 1',
+        [provider, profile.providerUserId],
+      );
+      if (
+        !identityRow.rows[0] ||
+        identityRow.rows[0].principal_id !== principalId
+      ) {
+        await query(
+          `INSERT INTO audit_events (
+             id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at
+           ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+          [
+            randomUUID(),
+            principalId,
+            'auth.step_up_denied',
+            'failure',
+            JSON.stringify({ provider, reason: 'identity_mismatch' }),
+            now,
+          ],
+        );
+        throw new ForbiddenException(
+          'Re-authenticated external account does not match your linked identity',
+        );
+      }
+
+      const { policy } = await loadSecurityPolicy(query);
+      const updated = await query(
+        'UPDATE auth_sessions SET step_up_verified_at = ? WHERE id = ? AND principal_id = ? AND revoked_at IS NULL AND expires_at > ?',
+        [now, sessionId, principalId, now],
+      );
+      if (updated.rowCount !== 1) {
+        throw new UnauthorizedException('Session is no longer active');
+      }
+
+      await query(
+        'UPDATE external_identities SET email = ?, display_name = ?, last_used_at = ? WHERE id = ?',
+        [profile.email, profile.displayName, now, identityRow.rows[0].id],
+      );
+      await query(
+        `INSERT INTO audit_events (
+           id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at
+         ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+        [
+          randomUUID(),
+          principalId,
+          'auth.step_up_verified',
+          'success',
+          JSON.stringify({ method: `sso_${provider}` }),
+          now,
+        ],
+      );
+      return stepUpValidUntilIso(now, policy.stepUpTtlMs, now)!;
+    });
+  }
+
   private async completeLogin(
     provider: FederationProviderKey,
     profile: FederationProfile,
@@ -984,10 +1098,12 @@ export class FederationService {
     now: number,
   ): Promise<{ token: string; expiresAt: Date; autoLinked: boolean }> {
     const sessionToken = randomBytes(32).toString('base64url');
-    const sessionExpiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let sessionExpiresAt = now;
     let autoLinked = false;
 
     await this.database.transaction(async (query) => {
+      const { policy } = await loadSecurityPolicy(query);
+      sessionExpiresAt = now + policy.sessionAbsoluteTtlMs;
       const existingIdentity = await query<{
         id: string;
         principal_id: string;
@@ -1084,6 +1200,13 @@ export class FederationService {
           ],
         );
       }
+
+      await enforceConcurrentSessionLimit(
+        query,
+        principalId,
+        policy.maxConcurrentSessions,
+        now,
+      );
 
       await query(
         `INSERT INTO auth_sessions (

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -11,6 +12,10 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { compactVerify, createLocalJWKSet } from 'jose';
+import {
+  getPasswordExpirationState,
+  loadSecurityPolicy,
+} from '../auth/security-policy.js';
 import { DatabaseService } from '../database/database.service.js';
 import { SigningKeyService } from './signing-key.service.js';
 
@@ -286,8 +291,32 @@ export class OAuthService {
             existingConsent.scopes.includes(scope),
           )));
 
-    const code = createOpaqueToken();
+    const { policy } = await loadSecurityPolicy(
+      this.database.query.bind(this.database),
+    );
     const now = Date.now();
+    if (policy.passwordMaxAgeDays > 0) {
+      const passwordCred = await this.database.query<{
+        updated_at: number | string | null;
+      }>(
+        "SELECT updated_at FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+        [principalId],
+      );
+      if (
+        passwordCred.rows[0] &&
+        getPasswordExpirationState(
+          passwordCred.rows[0].updated_at,
+          policy.passwordMaxAgeDays,
+          now,
+        ).passwordExpired
+      ) {
+        throw new ForbiddenException(
+          'Password expired; update your password before authorizing applications',
+        );
+      }
+    }
+
+    const code = createOpaqueToken();
     const expiresAt = now + AUTH_CODE_TTL_MS;
 
     await this.database.transaction(async (query) => {

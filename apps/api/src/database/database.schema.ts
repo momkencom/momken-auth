@@ -22,6 +22,7 @@ export const POSTGRES_REQUIRED_TABLES = [
   'oauth_tokens',
   'passkey_challenges',
   'passkey_credentials',
+  'password_history',
   'password_reset_tokens',
   'principals',
   'rate_limit_buckets',
@@ -53,9 +54,29 @@ export function assertPostgresSchemaColumns(
   );
   const required = [
     'auth_sessions.last_activity_at',
+    'auth_sessions.step_up_verified_at',
     'application_clients.consent_policy',
     'application_clients.grant_types_json',
     'application_clients.post_logout_redirect_uris_json',
+    'federation_oauth_states.session_id',
+    'security_policies.session_absolute_ttl_ms',
+    'security_policies.session_idle_timeout_ms',
+    'security_policies.max_concurrent_sessions',
+    'security_policies.step_up_ttl_ms',
+    'security_policies.password_min_length',
+    'security_policies.password_require_uppercase',
+    'security_policies.password_require_lowercase',
+    'security_policies.password_require_number',
+    'security_policies.password_require_symbol',
+    'security_policies.password_min_unique_chars',
+    'security_policies.password_max_consecutive_chars',
+    'security_policies.password_disallow_user_info',
+    'security_policies.password_disallow_common',
+    'security_policies.password_max_age_days',
+    'security_policies.password_min_age_hours',
+    'security_policies.password_history_count',
+    'security_policies.password_reset_ttl_ms',
+    'security_policies.email_verification_ttl_ms',
   ];
   const missing = required.filter((column) => !available.has(column));
   if (missing.length > 0) {

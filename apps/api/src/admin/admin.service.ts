@@ -7,6 +7,14 @@ import {
 import { hash } from '@node-rs/argon2';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ARGON2_OPTIONS } from '../auth/auth.service.js';
+import { recordPasswordHistory } from '../auth/password-history.js';
+import {
+  loadSecurityPolicy,
+  SECURITY_POLICY_ID,
+  validatePasswordAgainstPolicy,
+  validateSecurityPolicyInput,
+  type SecurityPolicyConfig,
+} from '../auth/security-policy.js';
 import { DatabaseService } from '../database/database.service.js';
 import { SigningKeyService } from '../oidc/signing-key.service.js';
 
@@ -263,6 +271,16 @@ export class AdminService {
     const role = input.role ?? 'user';
     const verified = input.verified ?? true;
     const displayName = input.displayName?.trim() || null;
+    const { policy } = await loadSecurityPolicy(
+      this.database.query.bind(this.database),
+    );
+    const passwordCheck = validatePasswordAgainstPolicy(input.password, policy, {
+      email,
+      displayName,
+    });
+    if (!passwordCheck.valid) {
+      throw new BadRequestException(passwordCheck.errors[0]);
+    }
     const passwordHash = await hash(input.password, ARGON2_OPTIONS);
     const now = Date.now();
     const principalId = randomUUID();
@@ -290,6 +308,7 @@ export class AdminService {
         'INSERT INTO credentials (id, principal_id, kind, secret_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
         [randomUUID(), principalId, 'password', passwordHash, now, now],
       );
+      await recordPasswordHistory(query, principalId, passwordHash, now);
       await query(
         'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
         [
@@ -1254,44 +1273,83 @@ export class AdminService {
     return { removed: true, credentialId };
   }
 
-  async getSecurityPolicy(): Promise<{
-    requireAdminStrongAuth: boolean;
-    updatedAt: Date | null;
-    updatedByPrincipalId: string | null;
-  }> {
-    const rows = await this.database.query<{
-      require_admin_strong_auth: boolean | number;
-      updated_at: number;
-      updated_by_principal_id: string | null;
-    }>(
-      "SELECT require_admin_strong_auth, updated_at, updated_by_principal_id FROM security_policies WHERE id = 'default' LIMIT 1",
-    );
-    const row = rows.rows[0];
-    if (!row) {
-      return {
-        requireAdminStrongAuth: false,
-        updatedAt: null,
-        updatedByPrincipalId: null,
-      };
+  async getSecurityPolicy(): Promise<
+    SecurityPolicyConfig & {
+      updatedAt: Date | null;
+      updatedByPrincipalId: string | null;
     }
+  > {
+    const { policy, updatedAt, updatedByPrincipalId } =
+      await loadSecurityPolicy(this.database.query.bind(this.database));
     return {
-      requireAdminStrongAuth: Boolean(row.require_admin_strong_auth),
-      updatedAt: new Date(row.updated_at),
-      updatedByPrincipalId: row.updated_by_principal_id,
+      ...policy,
+      updatedAt,
+      updatedByPrincipalId,
     };
   }
 
   async updateSecurityPolicy(
     actorPrincipalId: string,
-    input: { requireAdminStrongAuth: boolean },
-  ): Promise<{
-    requireAdminStrongAuth: boolean;
-    updatedAt: Date;
-    updatedByPrincipalId: string;
-  }> {
+    input: Partial<SecurityPolicyConfig>,
+  ): Promise<
+    SecurityPolicyConfig & {
+      updatedAt: Date;
+      updatedByPrincipalId: string;
+    }
+  > {
     const now = Date.now();
-    await this.database.transaction(async (query) => {
-      if (input.requireAdminStrongAuth) {
+    const saved = await this.database.transaction(async (query) => {
+      const { policy: current } = await loadSecurityPolicy(query);
+      const next: SecurityPolicyConfig = {
+        requireAdminStrongAuth:
+          input.requireAdminStrongAuth ?? current.requireAdminStrongAuth,
+        sessionAbsoluteTtlMs:
+          input.sessionAbsoluteTtlMs ?? current.sessionAbsoluteTtlMs,
+        sessionIdleTimeoutMs:
+          input.sessionIdleTimeoutMs ?? current.sessionIdleTimeoutMs,
+        maxConcurrentSessions:
+          input.maxConcurrentSessions ?? current.maxConcurrentSessions,
+        stepUpTtlMs: input.stepUpTtlMs ?? current.stepUpTtlMs,
+        passwordMinLength:
+          input.passwordMinLength ?? current.passwordMinLength,
+        passwordRequireUppercase:
+          input.passwordRequireUppercase ?? current.passwordRequireUppercase,
+        passwordRequireLowercase:
+          input.passwordRequireLowercase ?? current.passwordRequireLowercase,
+        passwordRequireNumber:
+          input.passwordRequireNumber ?? current.passwordRequireNumber,
+        passwordRequireSymbol:
+          input.passwordRequireSymbol ?? current.passwordRequireSymbol,
+        passwordMinUniqueChars:
+          input.passwordMinUniqueChars ?? current.passwordMinUniqueChars,
+        passwordMaxConsecutiveChars:
+          input.passwordMaxConsecutiveChars ??
+          current.passwordMaxConsecutiveChars,
+        passwordDisallowUserInfo:
+          input.passwordDisallowUserInfo ?? current.passwordDisallowUserInfo,
+        passwordDisallowCommon:
+          input.passwordDisallowCommon ?? current.passwordDisallowCommon,
+        passwordMaxAgeDays:
+          input.passwordMaxAgeDays ?? current.passwordMaxAgeDays,
+        passwordMinAgeHours:
+          input.passwordMinAgeHours ?? current.passwordMinAgeHours,
+        passwordHistoryCount:
+          input.passwordHistoryCount ?? current.passwordHistoryCount,
+        passwordResetTtlMs:
+          input.passwordResetTtlMs ?? current.passwordResetTtlMs,
+        emailVerificationTtlMs:
+          input.emailVerificationTtlMs ?? current.emailVerificationTtlMs,
+      };
+
+      try {
+        validateSecurityPolicyInput(next);
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error ? error.message : 'Invalid security policy',
+        );
+      }
+
+      if (next.requireAdminStrongAuth) {
         const [totpRows, passkeyRows] = await Promise.all([
           query<{ id: string }>(
             'SELECT id FROM mfa_totp_factors WHERE principal_id = ? AND verified_at IS NOT NULL LIMIT 1',
@@ -1310,13 +1368,77 @@ export class AdminService {
       }
 
       await query(
-        `INSERT INTO security_policies (id, require_admin_strong_auth, updated_by_principal_id, updated_at)
-         VALUES ('default', ?, ?, ?)
+        `INSERT INTO security_policies (
+           id,
+           require_admin_strong_auth,
+           session_absolute_ttl_ms,
+           session_idle_timeout_ms,
+           max_concurrent_sessions,
+           step_up_ttl_ms,
+           password_min_length,
+           password_require_uppercase,
+           password_require_lowercase,
+           password_require_number,
+           password_require_symbol,
+           password_min_unique_chars,
+           password_max_consecutive_chars,
+           password_disallow_user_info,
+           password_disallow_common,
+           password_max_age_days,
+           password_min_age_hours,
+           password_history_count,
+           password_reset_ttl_ms,
+           email_verification_ttl_ms,
+           updated_by_principal_id,
+           updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
            require_admin_strong_auth = EXCLUDED.require_admin_strong_auth,
+           session_absolute_ttl_ms = EXCLUDED.session_absolute_ttl_ms,
+           session_idle_timeout_ms = EXCLUDED.session_idle_timeout_ms,
+           max_concurrent_sessions = EXCLUDED.max_concurrent_sessions,
+           step_up_ttl_ms = EXCLUDED.step_up_ttl_ms,
+           password_min_length = EXCLUDED.password_min_length,
+           password_require_uppercase = EXCLUDED.password_require_uppercase,
+           password_require_lowercase = EXCLUDED.password_require_lowercase,
+           password_require_number = EXCLUDED.password_require_number,
+           password_require_symbol = EXCLUDED.password_require_symbol,
+           password_min_unique_chars = EXCLUDED.password_min_unique_chars,
+           password_max_consecutive_chars = EXCLUDED.password_max_consecutive_chars,
+           password_disallow_user_info = EXCLUDED.password_disallow_user_info,
+           password_disallow_common = EXCLUDED.password_disallow_common,
+           password_max_age_days = EXCLUDED.password_max_age_days,
+           password_min_age_hours = EXCLUDED.password_min_age_hours,
+           password_history_count = EXCLUDED.password_history_count,
+           password_reset_ttl_ms = EXCLUDED.password_reset_ttl_ms,
+           email_verification_ttl_ms = EXCLUDED.email_verification_ttl_ms,
            updated_by_principal_id = EXCLUDED.updated_by_principal_id,
            updated_at = EXCLUDED.updated_at`,
-        [input.requireAdminStrongAuth, actorPrincipalId, now],
+        [
+          SECURITY_POLICY_ID,
+          next.requireAdminStrongAuth,
+          next.sessionAbsoluteTtlMs,
+          next.sessionIdleTimeoutMs,
+          next.maxConcurrentSessions,
+          next.stepUpTtlMs,
+          next.passwordMinLength,
+          next.passwordRequireUppercase,
+          next.passwordRequireLowercase,
+          next.passwordRequireNumber,
+          next.passwordRequireSymbol,
+          next.passwordMinUniqueChars,
+          next.passwordMaxConsecutiveChars,
+          next.passwordDisallowUserInfo,
+          next.passwordDisallowCommon,
+          next.passwordMaxAgeDays,
+          next.passwordMinAgeHours,
+          next.passwordHistoryCount,
+          next.passwordResetTtlMs,
+          next.emailVerificationTtlMs,
+          actorPrincipalId,
+          now,
+        ],
       );
 
       await query(
@@ -1326,16 +1448,16 @@ export class AdminService {
           actorPrincipalId,
           'admin.security_policy_updated',
           'success',
-          JSON.stringify({
-            requireAdminStrongAuth: input.requireAdminStrongAuth,
-          }),
+          JSON.stringify(next),
           now,
         ],
       );
+
+      return next;
     });
 
     return {
-      requireAdminStrongAuth: input.requireAdminStrongAuth,
+      ...saved,
       updatedAt: new Date(now),
       updatedByPrincipalId: actorPrincipalId,
     };

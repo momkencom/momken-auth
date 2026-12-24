@@ -31,8 +31,8 @@ BEGIN
   SELECT count(*) INTO app_tables
   FROM information_schema.tables
   WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
-  IF app_tables <> 20 THEN
-    RAISE EXCEPTION 'Expected 20 application tables after migration, found %', app_tables;
+  IF app_tables <> 30 THEN
+    RAISE EXCEPTION 'Expected 30 application tables after migration, found %', app_tables;
   END IF;
 
   SELECT count(*) INTO qr_columns
@@ -49,11 +49,58 @@ BEGIN
     RAISE EXCEPTION 'Expected 9 QR login columns, found %', qr_columns;
   END IF;
 
+  IF (SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'application_clients'
+        AND column_name IN ('consent_policy', 'grant_types_json', 'post_logout_redirect_uris_json')) <> 3 THEN
+    RAISE EXCEPTION 'Missing required application_clients policy/M2M/logout columns';
+  END IF;
+
+  IF (SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'security_policies'
+        AND column_name IN (
+          'session_absolute_ttl_ms',
+          'session_idle_timeout_ms',
+          'max_concurrent_sessions',
+          'step_up_ttl_ms',
+          'password_min_length',
+          'password_require_uppercase',
+          'password_require_lowercase',
+          'password_require_number',
+          'password_require_symbol',
+          'password_min_unique_chars',
+          'password_max_consecutive_chars',
+          'password_disallow_user_info',
+          'password_disallow_common',
+          'password_max_age_days',
+          'password_min_age_hours',
+          'password_history_count',
+          'password_reset_ttl_ms',
+          'email_verification_ttl_ms'
+        )) <> 18 THEN
+    RAISE EXCEPTION 'Missing required security_policies session/password policy columns';
+  END IF;
+
+  IF (SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'auth_sessions'
+        AND column_name = 'step_up_verified_at') <> 1 THEN
+    RAISE EXCEPTION 'Missing auth_sessions.step_up_verified_at column';
+  END IF;
+
+  IF (SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'federation_oauth_states'
+        AND column_name = 'session_id') <> 1 THEN
+    RAISE EXCEPTION 'Missing federation_oauth_states.session_id column';
+  END IF;
+
   SELECT count(*) INTO foreign_keys
   FROM information_schema.table_constraints
   WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY';
-  IF foreign_keys <> 18 THEN
-    RAISE EXCEPTION 'Expected 18 foreign keys, found %', foreign_keys;
+  IF foreign_keys <> 31 THEN
+    RAISE EXCEPTION 'Expected 31 foreign keys, found %', foreign_keys;
   END IF;
 
   IF to_regclass('public.signing_keys_single_active') IS NULL THEN
@@ -62,10 +109,48 @@ BEGIN
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Missing passkey principal lookup index';
   END IF;
+  IF to_regclass('public.external_identities_provider_subject_idx') IS NULL
+     OR to_regclass('public.external_identities_principal_provider_idx') IS NULL
+     OR to_regclass('public.external_identities_principal_id_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing federation external_identities indexes';
+  END IF;
+  IF to_regclass('public.oauth_consents_principal_client_idx') IS NULL
+     OR to_regclass('public.oauth_consents_client_id_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing oauth_consents indexes';
+  END IF;
+  IF to_regclass('public.mcp_access_tokens_principal_id_idx') IS NULL
+     OR to_regclass('public.mcp_invocations_occurred_at_idx') IS NULL
+     OR to_regclass('public.mcp_invocations_tool_name_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing MCP management indexes';
+  END IF;
+  IF to_regclass('public.oauth_m2m_tokens_jti_unique') IS NULL
+     OR to_regclass('public.oauth_m2m_tokens_token_hash_unique') IS NULL
+     OR to_regclass('public.oauth_m2m_tokens_client_id_idx') IS NULL
+     OR to_regclass('public.oauth_m2m_tokens_expires_at_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing oauth_m2m_tokens indexes';
+  END IF;
+
+  IF to_regclass('public.password_history_principal_created_idx') IS NULL THEN
+    RAISE EXCEPTION 'Missing password_history principal lookup index';
+  END IF;
+
+  IF to_regclass('public.security_policies') IS NULL
+     OR to_regclass('public.password_history') IS NULL
+     OR to_regclass('public.federation_providers') IS NULL
+     OR to_regclass('public.external_identities') IS NULL
+     OR to_regclass('public.federation_oauth_states') IS NULL
+     OR to_regclass('public.oauth_consents') IS NULL
+     OR to_regclass('public.mcp_server_settings') IS NULL
+     OR to_regclass('public.mcp_tools') IS NULL
+     OR to_regclass('public.mcp_access_tokens') IS NULL
+     OR to_regclass('public.mcp_invocations') IS NULL
+     OR to_regclass('public.oauth_m2m_tokens') IS NULL THEN
+    RAISE EXCEPTION 'Missing one or more 0010-0016 tables after clean install';
+  END IF;
 
   SELECT count(*) INTO migration_rows FROM drizzle.__drizzle_migrations;
-  IF migration_rows <> 11 THEN
-    RAISE EXCEPTION 'Expected 11 Drizzle migration records, found %', migration_rows;
+  IF migration_rows <> 17 THEN
+    RAISE EXCEPTION 'Expected 17 Drizzle migration records, found %', migration_rows;
   END IF;
 
   IF (SELECT data_type FROM information_schema.columns
@@ -133,6 +218,9 @@ INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, revoked_at,
 VALUES ('migration-session', 'migration-principal', 'migration-session-hash', 1735788045000, NULL, 1735787045000);
 SQL
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/drizzle/postgres/0009_peaceful_sharon_ventura.sql
+for migration in apps/api/drizzle/postgres/001{0,1,2,3,4,5,6}_*.sql; do
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+done
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
@@ -166,11 +254,29 @@ BEGIN
   IF (SELECT last_activity_at FROM auth_sessions WHERE id = 'migration-session') <> 0 THEN
     RAISE EXCEPTION 'Existing sessions must require reauthentication after idle-timeout migration';
   END IF;
+  IF (SELECT consent_policy FROM application_clients WHERE id = 'migration-client') <> 'always'
+     OR (SELECT grant_types_json FROM application_clients WHERE id = 'migration-client') <> '["authorization_code","refresh_token"]'
+     OR (SELECT post_logout_redirect_uris_json FROM application_clients WHERE id = 'migration-client') <> '[]' THEN
+    RAISE EXCEPTION 'Existing application_clients rows did not receive expected migration defaults';
+  END IF;
   IF to_regclass('public.passkey_credentials') IS NULL OR to_regclass('public.passkey_challenges') IS NULL THEN
     RAISE EXCEPTION 'Passkey tables missing after additive upgrade migrations';
   END IF;
   IF to_regclass('public.passkey_credentials_principal_id_idx') IS NULL THEN
     RAISE EXCEPTION 'Passkey principal index missing after upgrade';
+  END IF;
+  IF to_regclass('public.security_policies') IS NULL
+     OR to_regclass('public.password_history') IS NULL
+     OR to_regclass('public.federation_providers') IS NULL
+     OR to_regclass('public.external_identities') IS NULL
+     OR to_regclass('public.federation_oauth_states') IS NULL
+     OR to_regclass('public.oauth_consents') IS NULL
+     OR to_regclass('public.mcp_server_settings') IS NULL
+     OR to_regclass('public.mcp_tools') IS NULL
+     OR to_regclass('public.mcp_access_tokens') IS NULL
+     OR to_regclass('public.mcp_invocations') IS NULL
+     OR to_regclass('public.oauth_m2m_tokens') IS NULL THEN
+    RAISE EXCEPTION 'One or more 0010-0016 tables missing after upgrade';
   END IF;
 END $$;
 SQL

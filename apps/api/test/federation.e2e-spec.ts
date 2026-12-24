@@ -249,5 +249,58 @@ describe('Federation SSO API (e2e)', () => {
       .delete(`/v1/admin/principals/${ssoPrincipal!.id}/identities/google`)
       .set('Cookie', adminCookie)
       .expect(409);
+
+    // SSO-only user sees hasPassword=false and can verify via SSO step-up to begin passkey enrollment without a password
+    const statusBefore = await request(app.getHttpServer())
+      .get('/v1/auth/step-up/status')
+      .set('Cookie', ssoCookie)
+      .expect(200);
+    expect(statusBefore.body.hasPassword).toBe(false);
+    expect(statusBefore.body.linkedProviders).toEqual(['google']);
+    expect(statusBefore.body.stepUpValidUntil).toBeNull();
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/passkeys/registration/options')
+      .set('Cookie', ssoCookie)
+      .send({})
+      .expect(401);
+
+    const stepUpUrlRes = await request(app.getHttpServer())
+      .post('/v1/auth/sso/google/step-up/url')
+      .set('Cookie', ssoCookie)
+      .expect(200);
+    const stepUpSetCookies = stepUpUrlRes.headers['set-cookie'] as unknown as string[];
+    const stepUpStateCookie = stepUpSetCookies.find((c) =>
+      c.startsWith('oauth_state_nonce='),
+    );
+    const stepUpCookieNonce = decodeURIComponent(
+      stepUpStateCookie!.split(';')[0]!.split('=')[1]!,
+    );
+    const stepUpState = new URL(stepUpUrlRes.body.url).searchParams.get('state')!;
+
+    const stepUpCb = await request(app.getHttpServer())
+      .post('/v1/auth/sso/callback')
+      .send({
+        code: 'step-up-code-1',
+        state: stepUpState,
+        cookieNonce: stepUpCookieNonce,
+      })
+      .expect(200);
+    expect(stepUpCb.body.intent).toBe('step_up');
+    expect(stepUpCb.body.stepUpValidUntil).toBeTruthy();
+
+    const statusAfter = await request(app.getHttpServer())
+      .get('/v1/auth/step-up/status')
+      .set('Cookie', ssoCookie)
+      .expect(200);
+    expect(statusAfter.body.stepUpValidUntil).toBeTruthy();
+
+    const passkeyOpts = await request(app.getHttpServer())
+      .post('/v1/auth/passkeys/registration/options')
+      .set('Cookie', ssoCookie)
+      .send({})
+      .expect(200);
+    expect(passkeyOpts.body.challengeId).toBeTruthy();
+    expect(passkeyOpts.body.options.challenge).toBeTruthy();
   });
 });

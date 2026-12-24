@@ -1,0 +1,224 @@
+name: momken-auth-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-security: &default-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 256mb
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-momken_auth}
+      POSTGRES_USER: ${POSTGRES_USER:-momken_auth}
+      # Use URL-safe characters (e.g. `openssl rand -hex 32`).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - momken_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    image: momken-auth-migrate:${IMAGE_TAG:-latest}
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-momken_auth}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-momken_auth}
+    networks:
+      - internal
+    <<: *default-security
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging: *default-logging
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    image: momken-auth-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3001"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-momken_auth}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-momken_auth}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL must be set in .env (e.g. https://auth.example.com)}
+      APP_URL: ${APP_URL:-${APP_PUBLIC_URL}}
+      MOMKEN_MCP_URL: ${MOMKEN_MCP_URL:-${APP_PUBLIC_URL}/mcp}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?AUTH_ENCRYPTION_KEY must be set in .env (32-byte base64)}
+      AUTH_SESSION_TTL_MS: ${AUTH_SESSION_TTL_MS:-43200000}
+      AUTH_SESSION_IDLE_TIMEOUT_MS: ${AUTH_SESSION_IDLE_TIMEOUT_MS:-1800000}
+      ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-admin@momken.com}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:?ADMIN_SEED_PASSWORD must be set in .env}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:?WEBAUTHN_RP_ID must be set in .env (e.g. auth.example.com)}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Momken Auth}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-${APP_PUBLIC_URL}}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - internal
+      - egress
+    <<: *default-security
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging: *default-logging
+
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: mcp
+    image: momken-auth-mcp:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      MOMKEN_MCP_HOST: 0.0.0.0
+      MOMKEN_MCP_PORT: "3002"
+      MOMKEN_API_URL: http://api:3001
+    expose:
+      - "3002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - internal
+    <<: *default-security
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging: *default-logging
+
+  admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: admin
+    image: momken-auth-admin:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    depends_on:
+      api:
+        condition: service_healthy
+      mcp:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      MOMKEN_API_URL: http://api:3001
+      MOMKEN_MCP_URL: http://mcp:3002/mcp
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - internal
+      - public
+    <<: *default-security
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
+      - /app/apps/admin/.next/cache:uid=1000,gid=1000
+    logging: *default-logging
+
+  # Optional built-in TLS reverse proxy: enable with `--profile proxy`.
+  nginx:
+    profiles:
+      - proxy
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      admin:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set when using --profile proxy}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_CERTS_DIR:-./deploy/certs}:/etc/nginx/certs:ro
+    networks:
+      - public
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+volumes:
+  momken_postgres_data:
+    name: momken_postgres_data
+
+networks:
+  internal:
+    name: momken_internal
+    internal: true
+  # Outbound network for API (SMTP, Google/GitHub SSO token exchange).
+  egress:
+    name: momken_egress
+  public:
+    name: momken_public

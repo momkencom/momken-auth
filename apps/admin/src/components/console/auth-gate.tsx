@@ -37,9 +37,15 @@ import {
   api,
   ApiError,
   type BootstrapStatus,
+  type PasswordPolicy,
   type PrincipalProfile,
   type QrCreateResult,
 } from '@/lib/api';
+import {
+  DEFAULT_PASSWORD_POLICY,
+  describePasswordPolicy,
+  getPasswordPolicyErrorMessage,
+} from '@/lib/password-policy';
 import {
   getPasskeyAssertion,
   isWebAuthnSupported,
@@ -83,6 +89,7 @@ type GateState =
   | { status: 'unauthenticated'; adminEmail: string }
   | { status: 'forbidden'; profile: PrincipalProfile }
   | { status: 'strong_auth_required'; profile: PrincipalProfile }
+  | { status: 'password_expired'; profile: PrincipalProfile }
   | { status: 'authenticated'; profile: PrincipalProfile };
 
 export function AuthGate() {
@@ -120,6 +127,9 @@ export function AuthGate() {
   const [resetToken, setResetToken] = React.useState('');
   const [resetNewPassword, setResetNewPassword] = React.useState('');
   const [resetBusy, setResetBusy] = React.useState(false);
+  const [passwordPolicy, setPasswordPolicy] = React.useState<PasswordPolicy>(
+    DEFAULT_PASSWORD_POLICY,
+  );
 
   // QR Sign-in state
   const [loginMethod, setLoginMethod] = React.useState<'password' | 'qr'>(
@@ -141,6 +151,8 @@ export function AuthGate() {
         setGate({ status: 'forbidden', profile });
       } else if (profile.strongAuthRequired && !profile.hasStrongAuth) {
         setGate({ status: 'strong_auth_required', profile });
+      } else if (profile.passwordExpired) {
+        setGate({ status: 'password_expired', profile });
       } else {
         if (afterLogin) {
           toast.success(tRef.current.auth.signInSuccess);
@@ -189,6 +201,20 @@ export function AuthGate() {
   React.useEffect(() => {
     setPasskeySupported(isWebAuthnSupported());
   }, []);
+
+  React.useEffect(() => {
+    if (!resetOpen) return;
+    let active = true;
+    void api
+      .getPasswordPolicy()
+      .then((policy) => {
+        if (active) setPasswordPolicy(policy);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [resetOpen]);
 
   const startQrSession = React.useCallback(async () => {
     setQrLoading(true);
@@ -430,8 +456,14 @@ export function AuthGate() {
 
   async function handleConfirmReset(event: React.FormEvent) {
     event.preventDefault();
-    if (resetNewPassword.length < 12) {
-      toast.error(t.auth.passwordMinError);
+    const policyError = getPasswordPolicyErrorMessage(
+      resetNewPassword,
+      passwordPolicy,
+      t.security.policyCard,
+      { email: resetEmail.trim() || undefined },
+    );
+    if (policyError) {
+      toast.error(policyError);
       return;
     }
     setResetBusy(true);
@@ -916,6 +948,38 @@ export function AuthGate() {
           </div>
         )}
 
+        {gate.status === 'password_expired' && (
+          <div className="w-full max-w-[380px] space-y-6 text-center">
+            <div className="flex flex-col items-center">
+              <div className="mb-4 flex size-10 items-center justify-center rounded-full border border-border bg-surface-subtle text-foreground">
+                <KeyRound className="size-5" />
+              </div>
+              <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+                {t.auth.passwordExpiredTitle}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {t.auth.passwordExpiredBody}
+              </p>
+            </div>
+            <div className="space-y-2.5">
+              <Link
+                href="/account"
+                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+              >
+                {t.auth.openAccountPasswordButton}
+              </Link>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full"
+                onClick={handleForbiddenSignOut}
+              >
+                {t.auth.signOutAndSwitch}
+              </Button>
+            </div>
+          </div>
+        )}
+
         {gate.status === 'forbidden' && (
           <div className="w-full max-w-[380px] space-y-6 text-center">
             <div className="flex flex-col items-center">
@@ -1015,19 +1079,26 @@ export function AuthGate() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="reset-new-password">
-                    {t.auth.newPasswordMinLabel}
+                    {t.pages.account.newPasswordLabel}
                   </Label>
                   <Input
                     id="reset-new-password"
                     type="password"
                     dir="ltr"
                     required
-                    minLength={12}
+                    minLength={passwordPolicy.passwordMinLength}
+                    maxLength={128}
                     value={resetNewPassword}
                     onChange={(event) =>
                       setResetNewPassword(event.target.value)
                     }
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    {describePasswordPolicy(
+                      passwordPolicy,
+                      t.security.policyCard,
+                    )}
+                  </p>
                 </div>
                 <DialogFooter>
                   <Button

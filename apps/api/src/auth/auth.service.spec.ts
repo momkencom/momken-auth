@@ -583,4 +583,193 @@ describe('AuthService', () => {
       }),
     ).resolves.toMatchObject({ kind: 'session' });
   });
+
+  it('enforces DB-backed password complexity, session TTL, and concurrent session eviction', async () => {
+    const now = Date.now();
+    await database.query(
+      `INSERT INTO security_policies (
+         id, require_admin_strong_auth, session_absolute_ttl_ms, session_idle_timeout_ms,
+         max_concurrent_sessions, step_up_ttl_ms, password_min_length,
+         password_require_uppercase, password_require_lowercase, password_require_number, password_require_symbol,
+         updated_by_principal_id, updated_at
+       ) VALUES ('default', 0, 600000, 120000, 2, 180000, 10, 1, 1, 1, 1, NULL, ?)`,
+      [now],
+    );
+
+    await expect(auth.getPasswordPolicy()).resolves.toEqual({
+      passwordMinLength: 10,
+      passwordRequireUppercase: true,
+      passwordRequireLowercase: true,
+      passwordRequireNumber: true,
+      passwordRequireSymbol: true,
+      passwordMinUniqueChars: 0,
+      passwordMaxConsecutiveChars: 0,
+      passwordDisallowUserInfo: false,
+      passwordDisallowCommon: false,
+      passwordMaxAgeDays: 0,
+      passwordMinAgeHours: 0,
+      passwordHistoryCount: 0,
+    });
+
+    await expect(
+      auth.register({
+        email: 'policy@example.com',
+        password: 'alllowercasepassword',
+      }),
+    ).rejects.toThrow(/uppercase/i);
+
+    await auth.register({
+      email: 'policy@example.com',
+      password: 'ValidPass1!',
+    });
+    const token = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    await auth.verifyEmail(token);
+
+    const s1 = await auth.login({
+      email: 'policy@example.com',
+      password: 'ValidPass1!',
+    });
+    const s2 = await auth.login({
+      email: 'policy@example.com',
+      password: 'ValidPass1!',
+    });
+    const s3 = await auth.login({
+      email: 'policy@example.com',
+      password: 'ValidPass1!',
+    });
+    if (
+      s1.kind !== 'session' ||
+      s2.kind !== 'session' ||
+      s3.kind !== 'session'
+    ) {
+      throw new Error('Expected sessions');
+    }
+
+    // Session lifetime matches DB policy (10 min = 600_000 ms)
+    const remainingMs = s3.expiresAt.getTime() - Date.now();
+    expect(remainingMs).toBeGreaterThan(500_000);
+    expect(remainingMs).toBeLessThanOrEqual(605_000);
+
+    // Oldest session evicted when cap is 2
+    await expect(auth.authenticateSession(s1.token)).rejects.toThrow(
+      'Invalid session',
+    );
+    await expect(auth.authenticateSession(s2.token)).resolves.toMatchObject({
+      principalId: s2.principalId,
+    });
+    await expect(auth.authenticateSession(s3.token)).resolves.toMatchObject({
+      principalId: s3.principalId,
+    });
+  });
+
+  it('enforces password history reuse, min-age cooldown, max-age expiration, and custom token TTLs', async () => {
+    const now = Date.now();
+    await database.query(
+      `INSERT INTO security_policies (
+         id, password_min_length, password_history_count, password_min_age_hours, password_max_age_days,
+         password_reset_ttl_ms, email_verification_ttl_ms, updated_at
+       ) VALUES ('default', 12, 2, 0, 30, 300000, 900000, ?)`,
+      [now],
+    );
+
+    await auth.register({
+      email: 'history@example.com',
+      password: 'First-Secret-Pass-1!',
+    });
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    // Verification TTL stored according to email_verification_ttl_ms (~15 minutes)
+    const evRow = await database.query<{ expires_at: number; created_at: number }>(
+      `SELECT evt.expires_at, evt.created_at
+       FROM email_verification_tokens evt
+       INNER JOIN email_addresses e ON e.principal_id = evt.principal_id
+       WHERE e.normalized_email = ?`,
+      ['history@example.com'],
+    );
+    expect(evRow.rows[0]!.expires_at - evRow.rows[0]!.created_at).toBe(900_000);
+
+    await auth.verifyEmail(verificationToken);
+
+    const loginRes = await auth.login({
+      email: 'history@example.com',
+      password: 'First-Secret-Pass-1!',
+    });
+    if (loginRes.kind !== 'session') throw new Error('Expected session');
+
+    // Reusing current password immediately is rejected
+    await expect(
+      auth.changePassword(
+        loginRes.principalId,
+        'First-Secret-Pass-1!',
+        'First-Secret-Pass-1!',
+        loginRes.token,
+      ),
+    ).rejects.toThrow(/different from current password/i);
+
+    // Rotating to a second password succeeds and records in password_history
+    await auth.changePassword(
+      loginRes.principalId,
+      'First-Secret-Pass-1!',
+      'Second-Secret-Pass-2!',
+      loginRes.token,
+    );
+
+    // Reusing first password is still blocked when history count is 2
+    await expect(
+      auth.changePassword(
+        loginRes.principalId,
+        'Second-Secret-Pass-2!',
+        'First-Secret-Pass-1!',
+        loginRes.token,
+      ),
+    ).rejects.toThrow(/last 2 password/i);
+
+    // Min-age cooldown blocks change until cooldown window passes
+    await database.query(
+      "UPDATE security_policies SET password_min_age_hours = 12 WHERE id = 'default'",
+    );
+    await expect(
+      auth.changePassword(
+        loginRes.principalId,
+        'Second-Secret-Pass-2!',
+        'Third-Secret-Pass-3!',
+        loginRes.token,
+      ),
+    ).rejects.toThrow(/cannot be changed again until/i);
+
+    // Simulate password aging past 30 days: profile flags passwordExpired and bypasses min-age cooldown
+    const thirtyTwoDaysAgo = Date.now() - 32 * 86_400_000;
+    await database.query(
+      'UPDATE credentials SET updated_at = ? WHERE principal_id = ?',
+      [thirtyTwoDaysAgo, loginRes.principalId],
+    );
+    const expiredProfile = await auth.getPrincipalProfile(loginRes.principalId);
+    expect(expiredProfile.passwordExpired).toBe(true);
+    expect(expiredProfile.passwordExpiresAt).toBeTruthy();
+
+    await auth.requestPasswordReset('history@example.com');
+    const resetRow = await database.query<{ expires_at: number; created_at: number }>(
+      'SELECT expires_at, created_at FROM password_reset_tokens WHERE principal_id = ?',
+      [loginRes.principalId],
+    );
+    expect(resetRow.rows[0]!.expires_at - resetRow.rows[0]!.created_at).toBe(
+      300_000,
+    );
+
+    const resetToken = new URL(
+      mailer.messages[1]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token')!;
+    // Reset also enforces history reuse
+    await expect(
+      auth.resetPassword(resetToken, 'Second-Secret-Pass-2!'),
+    ).rejects.toThrow(/last 2 password/i);
+    // Token wasn't consumed by rejected attempt; valid third password works
+    await auth.resetPassword(resetToken, 'Third-Secret-Pass-3!');
+
+    const freshProfile = await auth.getPrincipalProfile(loginRes.principalId);
+    expect(freshProfile.passwordExpired).toBe(false);
+  });
 });

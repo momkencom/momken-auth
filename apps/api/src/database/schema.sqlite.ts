@@ -122,6 +122,9 @@ export const authSessions = sqliteTable('auth_sessions', {
   lastActivityAt: integer('last_activity_at', {
     mode: 'timestamp_ms',
   }).notNull(),
+  stepUpVerifiedAt: integer('step_up_verified_at', {
+    mode: 'timestamp_ms',
+  }),
   revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
@@ -277,12 +280,86 @@ export const securityPolicies = sqliteTable('security_policies', {
   })
     .notNull()
     .default(false),
+  sessionAbsoluteTtlMs: integer('session_absolute_ttl_ms')
+    .notNull()
+    .default(43_200_000),
+  sessionIdleTimeoutMs: integer('session_idle_timeout_ms')
+    .notNull()
+    .default(1_800_000),
+  maxConcurrentSessions: integer('max_concurrent_sessions')
+    .notNull()
+    .default(10),
+  stepUpTtlMs: integer('step_up_ttl_ms').notNull().default(300_000),
+  passwordMinLength: integer('password_min_length').notNull().default(12),
+  passwordRequireUppercase: integer('password_require_uppercase', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordRequireLowercase: integer('password_require_lowercase', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordRequireNumber: integer('password_require_number', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordRequireSymbol: integer('password_require_symbol', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordMinUniqueChars: integer('password_min_unique_chars')
+    .notNull()
+    .default(0),
+  passwordMaxConsecutiveChars: integer('password_max_consecutive_chars')
+    .notNull()
+    .default(0),
+  passwordDisallowUserInfo: integer('password_disallow_user_info', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordDisallowCommon: integer('password_disallow_common', {
+    mode: 'boolean',
+  })
+    .notNull()
+    .default(false),
+  passwordMaxAgeDays: integer('password_max_age_days').notNull().default(0),
+  passwordMinAgeHours: integer('password_min_age_hours').notNull().default(0),
+  passwordHistoryCount: integer('password_history_count').notNull().default(0),
+  passwordResetTtlMs: integer('password_reset_ttl_ms')
+    .notNull()
+    .default(3_600_000),
+  emailVerificationTtlMs: integer('email_verification_ttl_ms')
+    .notNull()
+    .default(86_400_000),
   updatedByPrincipalId: text('updated_by_principal_id').references(
     () => principals.id,
     { onDelete: 'set null' },
   ),
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 });
+
+export const passwordHistory = sqliteTable(
+  'password_history',
+  {
+    id: text('id').primaryKey(),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    secretHash: text('secret_hash').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('password_history_principal_created_idx').on(
+      table.principalId,
+      table.createdAt,
+    ),
+  ],
+);
 
 export const federationProviders = sqliteTable('federation_providers', {
   id: text('id').primaryKey(),
@@ -334,6 +411,9 @@ export const federationOAuthStates = sqliteTable('federation_oauth_states', {
   codeVerifier: text('code_verifier').notNull(),
   intent: text('intent').notNull(),
   principalId: text('principal_id').references(() => principals.id, {
+    onDelete: 'cascade',
+  }),
+  sessionId: text('session_id').references(() => authSessions.id, {
     onDelete: 'cascade',
   }),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),

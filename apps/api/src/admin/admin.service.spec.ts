@@ -123,6 +123,24 @@ describe('AdminService (passkeys & security policy)', () => {
   it('defaults security policy to disabled and prevents self-lockout when enabling enforcement', async () => {
     await expect(admin.getSecurityPolicy()).resolves.toEqual({
       requireAdminStrongAuth: false,
+      sessionAbsoluteTtlMs: 43_200_000,
+      sessionIdleTimeoutMs: 1_800_000,
+      maxConcurrentSessions: 10,
+      stepUpTtlMs: 300_000,
+      passwordMinLength: 12,
+      passwordRequireUppercase: false,
+      passwordRequireLowercase: false,
+      passwordRequireNumber: false,
+      passwordRequireSymbol: false,
+      passwordMinUniqueChars: 0,
+      passwordMaxConsecutiveChars: 0,
+      passwordDisallowUserInfo: false,
+      passwordDisallowCommon: false,
+      passwordMaxAgeDays: 0,
+      passwordMinAgeHours: 0,
+      passwordHistoryCount: 0,
+      passwordResetTtlMs: 3_600_000,
+      emailVerificationTtlMs: 86_400_000,
       updatedAt: null,
       updatedByPrincipalId: null,
     });
@@ -130,6 +148,13 @@ describe('AdminService (passkeys & security policy)', () => {
     await expect(
       admin.updateSecurityPolicy('admin-1', { requireAdminStrongAuth: true }),
     ).rejects.toThrow(ConflictException);
+
+    await expect(
+      admin.updateSecurityPolicy('admin-1', {
+        sessionAbsoluteTtlMs: 600_000,
+        sessionIdleTimeoutMs: 900_000,
+      }),
+    ).rejects.toThrow(/idle timeout/i);
 
     const now = Date.now();
     await database.query(
@@ -141,18 +166,77 @@ describe('AdminService (passkeys & security policy)', () => {
 
     const enabled = await admin.updateSecurityPolicy('admin-1', {
       requireAdminStrongAuth: true,
+      sessionAbsoluteTtlMs: 7_200_000,
+      sessionIdleTimeoutMs: 900_000,
+      maxConcurrentSessions: 3,
+      stepUpTtlMs: 180_000,
+      passwordMinLength: 14,
+      passwordRequireUppercase: true,
+      passwordRequireLowercase: true,
+      passwordRequireNumber: true,
+      passwordRequireSymbol: true,
+      passwordMinUniqueChars: 10,
+      passwordMaxConsecutiveChars: 2,
+      passwordDisallowUserInfo: true,
+      passwordDisallowCommon: true,
+      passwordMaxAgeDays: 90,
+      passwordMinAgeHours: 24,
+      passwordHistoryCount: 5,
+      passwordResetTtlMs: 1_800_000,
+      emailVerificationTtlMs: 43_200_000,
     });
     expect(enabled.requireAdminStrongAuth).toBe(true);
+    expect(enabled.sessionAbsoluteTtlMs).toBe(7_200_000);
+    expect(enabled.maxConcurrentSessions).toBe(3);
+    expect(enabled.passwordMinLength).toBe(14);
+    expect(enabled.passwordRequireSymbol).toBe(true);
+    expect(enabled.passwordMinUniqueChars).toBe(10);
+    expect(enabled.passwordMaxConsecutiveChars).toBe(2);
+    expect(enabled.passwordDisallowUserInfo).toBe(true);
+    expect(enabled.passwordDisallowCommon).toBe(true);
+    expect(enabled.passwordMaxAgeDays).toBe(90);
+    expect(enabled.passwordMinAgeHours).toBe(24);
+    expect(enabled.passwordHistoryCount).toBe(5);
+    expect(enabled.passwordResetTtlMs).toBe(1_800_000);
+    expect(enabled.emailVerificationTtlMs).toBe(43_200_000);
     expect(enabled.updatedByPrincipalId).toBe('admin-1');
     expect(enabled.updatedAt).toBeInstanceOf(Date);
 
+    // Creating a principal rejects personal info in password when passwordDisallowUserInfo is active
+    await expect(
+      admin.createPrincipal('admin-1', {
+        email: 'newstaff@example.com',
+        displayName: 'New Staff',
+        password: 'Newstaff!987654',
+      }),
+    ).rejects.toThrow(/email address or display name/i);
+
+    const createdPrincipal = await admin.createPrincipal('admin-1', {
+      email: 'newstaff@example.com',
+      displayName: 'New Staff',
+      password: 'V3ry$tr0ngUn1q!',
+    });
+    const historyRows = await database.query<{ id: string }>(
+      'SELECT id FROM password_history WHERE principal_id = ?',
+      [createdPrincipal.id],
+    );
+    expect(historyRows.rows).toHaveLength(1);
+
     const fetched = await admin.getSecurityPolicy();
     expect(fetched.requireAdminStrongAuth).toBe(true);
+    expect(fetched.sessionIdleTimeoutMs).toBe(900_000);
+    expect(fetched.passwordHistoryCount).toBe(5);
 
     const disabled = await admin.updateSecurityPolicy('admin-1', {
       requireAdminStrongAuth: false,
     });
     expect(disabled.requireAdminStrongAuth).toBe(false);
+    // Partial update preserves existing session/password policy values
+    expect(disabled.passwordMinLength).toBe(14);
+    expect(disabled.maxConcurrentSessions).toBe(3);
+    expect(disabled.passwordMinUniqueChars).toBe(10);
+    expect(disabled.passwordMaxAgeDays).toBe(90);
+    expect(disabled.passwordResetTtlMs).toBe(1_800_000);
 
     const auditRows = await database.query<{ event_type: string }>(
       "SELECT event_type FROM audit_events WHERE event_type = 'admin.security_policy_updated'",

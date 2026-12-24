@@ -2,7 +2,7 @@
 set -eu
 
 echo "Applying Momken Auth PostgreSQL migrations..."
-pnpm --filter @momken-auth/api db:migrate
+npm run db:migrate --workspace=apps/api
 
-echo "Starting Momken Auth API and admin console..."
+echo "Starting Momken Auth API, MCP runtime, and admin console..."
 exec node scripts/start.mjs

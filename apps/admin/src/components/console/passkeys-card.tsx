@@ -40,11 +40,15 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { CopyButton } from '@/components/console/copy-button';
+import { PasskeyEnrollDialog } from '@/components/console/passkey-enroll-dialog';
+import {
+  StepUpPanel,
+  useStepUpStatus,
+} from '@/components/console/step-up-panel';
 import { useI18n } from '@/components/console/i18n-provider';
 import { api, ApiError, type PasskeyCredential } from '@/lib/api';
 import { formatRelativeTime, formatTimestamp, truncateId } from '@/lib/format';
 import {
-  createPasskeyCredential,
   getPasskeyAssertion,
   isWebAuthnSupported,
   PasskeyClientError,
@@ -66,9 +70,6 @@ export function PasskeysCard({
   const [supported, setSupported] = React.useState(true);
 
   const [registerOpen, setRegisterOpen] = React.useState(false);
-  const [passkeyName, setPasskeyName] = React.useState('');
-  const [registerPassword, setRegisterPassword] = React.useState('');
-  const [registerBusy, setRegisterBusy] = React.useState(false);
 
   const [removeTarget, setRemoveTarget] =
     React.useState<PasskeyCredential | null>(null);
@@ -81,6 +82,19 @@ export function PasskeysCard({
   const [renameBusy, setRenameBusy] = React.useState(false);
 
   const [verifyBusy, setVerifyBusy] = React.useState(false);
+
+  const {
+    status: stepUpStatus,
+    loading: stepUpLoading,
+    isVerified: stepUpVerified,
+    refresh: refreshStepUp,
+    markVerified: markStepUpVerified,
+  } = useStepUpStatus(removeTarget !== null);
+
+  const hasPassword = stepUpStatus?.hasPassword ?? true;
+  const hasPasswordlessMethod =
+    (stepUpStatus?.passkeyCount ?? 0) > 0 ||
+    (stepUpStatus?.linkedProviders.length ?? 0) > 0;
 
   React.useEffect(() => {
     setSupported(isWebAuthnSupported());
@@ -108,14 +122,7 @@ export function PasskeysCard({
   }
 
   function openRegisterDialog() {
-    setPasskeyName('');
-    setRegisterPassword('');
     setRegisterOpen(true);
-  }
-
-  function closeRegisterDialog() {
-    setRegisterOpen(false);
-    setRegisterPassword('');
   }
 
   function openRemoveDialog(credential: PasskeyCredential) {
@@ -160,41 +167,6 @@ export function PasskeysCard({
     }
   }
 
-  async function handleRegister(event: React.FormEvent) {
-    event.preventDefault();
-    const trimmedName = passkeyName.trim();
-    if (!trimmedName) {
-      return;
-    }
-    if (!supported) {
-      toast.error(t.auth.passkeyUnsupported);
-      return;
-    }
-    setRegisterBusy(true);
-    try {
-      const { options, challengeId } =
-        await api.beginPasskeyRegistration(registerPassword);
-      const assertion = await createPasskeyCredential(options);
-      await api.finishPasskeyRegistration({
-        challengeId,
-        response: assertion,
-        name: trimmedName,
-      });
-      closeRegisterDialog();
-      toast.success(t.security.passkeys.registerDialog.successToast);
-      await onRefresh();
-    } catch (error) {
-      toast.error(
-        describePasskeyError(
-          error,
-          t.security.passkeys.registerDialog.failedToast,
-        ),
-      );
-    } finally {
-      setRegisterBusy(false);
-    }
-  }
-
   async function handleVerifyPasskey() {
     if (!supported) {
       toast.error(t.auth.passkeyUnsupported);
@@ -217,9 +189,13 @@ export function PasskeysCard({
   async function handleRemove(event: React.FormEvent) {
     event.preventDefault();
     if (!removeTarget) return;
+    if (!stepUpVerified && (!hasPassword || removePassword.length < 1)) return;
     setRemoveBusy(true);
     try {
-      await api.revokePasskey(removeTarget.credentialId, removePassword);
+      await api.revokePasskey(
+        removeTarget.credentialId,
+        stepUpVerified ? undefined : removePassword,
+      );
       closeRemoveDialog();
       toast.success(t.security.passkeys.removeDialog.successToast);
       await onRefresh();
@@ -229,6 +205,7 @@ export function PasskeysCard({
           ? error.message
           : t.security.passkeys.removeDialog.failedToast,
       );
+      void refreshStepUp();
     } finally {
       setRemoveBusy(false);
     }
@@ -471,88 +448,17 @@ export function PasskeysCard({
         </CardContent>
       </Card>
 
-      {/* Register Passkey Dialog */}
-      <Dialog
+      <PasskeyEnrollDialog
         open={registerOpen}
-        onOpenChange={(open) => {
-          if (!open) closeRegisterDialog();
-          else setRegisterOpen(true);
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleRegister} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>
-                {t.security.passkeys.registerDialog.title}
-              </DialogTitle>
-              <DialogDescription>
-                {t.security.passkeys.registerDialog.description}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="passkey-label">
-                  {t.security.passkeys.registerDialog.nameLabel}
-                </Label>
-                <Input
-                  id="passkey-label"
-                  required
-                  minLength={1}
-                  maxLength={80}
-                  value={passkeyName}
-                  onChange={(event) => setPasskeyName(event.target.value)}
-                  placeholder={
-                    t.security.passkeys.registerDialog.namePlaceholder
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="passkey-register-password">
-                  {t.security.passkeys.registerDialog.currentPasswordLabel}
-                </Label>
-                <Input
-                  id="passkey-register-password"
-                  type="password"
-                  dir="ltr"
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  autoComplete="current-password"
-                  value={registerPassword}
-                  onChange={(event) => setRegisterPassword(event.target.value)}
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  {t.security.passkeys.registerDialog.passwordMinHint}
-                </p>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={registerBusy}
-                onClick={closeRegisterDialog}
-              >
-                {t.common.cancel}
-              </Button>
-              <Button type="submit" disabled={registerBusy}>
-                <Fingerprint className="size-3.5" />
-                <span>
-                  {registerBusy
-                    ? t.security.passkeys.registerDialog.registering
-                    : t.security.passkeys.registerDialog.submit}
-                </span>
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        onOpenChange={setRegisterOpen}
+        onEnrolled={onRefresh}
+      />
 
       {/* Remove Passkey Dialog */}
       <Dialog
         open={removeTarget !== null}
         onOpenChange={(open) => {
-          if (!open) closeRemoveDialog();
+          if (!open && !removeBusy) closeRemoveDialog();
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -562,27 +468,48 @@ export function PasskeysCard({
                 {t.security.passkeys.removeDialog.title}
               </DialogTitle>
               <DialogDescription>
-                {t.security.passkeys.removeDialog.description(
-                  removeTarget?.name ?? '',
-                )}
+                {!hasPassword || stepUpVerified || hasPasswordlessMethod
+                  ? t.security.passkeys.removeDialog.stepUpDescription(
+                      removeTarget?.name ?? '',
+                    )
+                  : t.security.passkeys.removeDialog.description(
+                      removeTarget?.name ?? '',
+                    )}
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-1.5">
-              <Label htmlFor="passkey-remove-password">
-                {t.security.passkeys.removeDialog.currentPasswordLabel}
-              </Label>
-              <Input
-                id="passkey-remove-password"
-                type="password"
-                dir="ltr"
-                required
-                minLength={12}
-                maxLength={128}
-                autoComplete="current-password"
-                value={removePassword}
-                onChange={(event) => setRemovePassword(event.target.value)}
-              />
-            </div>
+
+            <StepUpPanel
+              status={stepUpStatus}
+              loading={stepUpLoading}
+              disabled={removeBusy}
+              onVerified={markStepUpVerified}
+              onRefreshStatus={refreshStepUp}
+            />
+
+            {hasPassword && !stepUpVerified && (
+              <div className="space-y-1.5">
+                {hasPasswordlessMethod && (
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    {t.security.policyCard.stepUpOrUsePassword}
+                  </div>
+                )}
+                <Label htmlFor="passkey-remove-password">
+                  {t.security.passkeys.removeDialog.currentPasswordLabel}
+                </Label>
+                <Input
+                  id="passkey-remove-password"
+                  type="password"
+                  dir="ltr"
+                  required={!hasPasswordlessMethod}
+                  minLength={1}
+                  maxLength={128}
+                  autoComplete="current-password"
+                  value={removePassword}
+                  onChange={(event) => setRemovePassword(event.target.value)}
+                />
+              </div>
+            )}
+
             <DialogFooter>
               <Button
                 type="button"
@@ -592,7 +519,15 @@ export function PasskeysCard({
               >
                 {t.common.cancel}
               </Button>
-              <Button type="submit" variant="destructive" disabled={removeBusy}>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={
+                  removeBusy ||
+                  (!stepUpVerified &&
+                    (!hasPassword || removePassword.length < 1))
+                }
+              >
                 {removeBusy
                   ? t.security.passkeys.removeDialog.removing
                   : t.security.passkeys.removeDialog.submit}

@@ -52,6 +52,29 @@ export class FederationController {
     return { url: result.url, expiresAt: result.expiresAt.toISOString() };
   }
 
+  @Post('sso/:provider/step-up/url')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async beginStepUpAuthorization(
+    @Req() request: Request,
+    @Param('provider') provider: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { principalId, sessionId } = await this.requireSession(request);
+    const result = await this.federation.beginAuthorization(
+      provider,
+      'step_up',
+      principalId,
+      sessionId,
+    );
+    response.cookie(
+      OAUTH_STATE_COOKIE,
+      result.nonce,
+      this.buildStateCookieOptions(request, result.expiresAt),
+    );
+    return { url: result.url, expiresAt: result.expiresAt.toISOString() };
+  }
+
   @Post('sso/:provider/link/url')
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
@@ -102,9 +125,11 @@ export class FederationController {
     return this.federation.unlinkIdentity(principalId, provider);
   }
 
-  private async requireSession(
-    request: Request,
-  ): Promise<{ principalId: string; role: string }> {
+  private async requireSession(request: Request): Promise<{
+    principalId: string;
+    role: string;
+    sessionId: string;
+  }> {
     const { token, viaCookie } = extractSessionToken(request);
     if (!token) throw new UnauthorizedException('Authentication required');
     if (viaCookie) {

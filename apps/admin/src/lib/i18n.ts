@@ -105,7 +105,10 @@ export interface Translations {
     adminRoleRequiredBody: (identity: string, role: string) => string;
     strongAuthRequiredTitle: string;
     strongAuthRequiredBody: string;
+    passwordExpiredTitle: string;
+    passwordExpiredBody: string;
     openAccountSecurityButton: string;
+    openAccountPasswordButton: string;
     signOutAndSwitch: string;
     resetPasswordTitle: string;
     resetPasswordDescription: string;
@@ -555,6 +558,84 @@ export interface Translations {
       updateFailedToast: string;
       lastUpdatedPrefix: string;
       neverUpdated: string;
+      sessionSectionTitle: string;
+      sessionAbsoluteTtlLabel: string;
+      sessionAbsoluteTtlHint: string;
+      sessionIdleTimeoutLabel: string;
+      sessionIdleTimeoutHint: string;
+      maxConcurrentSessionsLabel: string;
+      maxConcurrentSessionsHint: string;
+      stepUpTtlLabel: string;
+      stepUpTtlHint: string;
+      passwordSectionTitle: string;
+      passwordSectionHint: string;
+      passwordMinLengthLabel: string;
+      passwordMinLengthHint: string;
+      passwordMinUniqueCharsLabel: string;
+      passwordMinUniqueCharsHint: string;
+      passwordMaxConsecutiveCharsLabel: string;
+      passwordMaxConsecutiveCharsHint: string;
+      passwordRequireUppercase: string;
+      passwordRequireLowercase: string;
+      passwordRequireNumber: string;
+      passwordRequireSymbol: string;
+      passwordDisallowUserInfo: string;
+      passwordDisallowUserInfoHint: string;
+      passwordDisallowCommon: string;
+      passwordDisallowCommonHint: string;
+      expirationSectionTitle: string;
+      expirationSectionHint: string;
+      passwordMaxAgeDaysLabel: string;
+      passwordMaxAgeDaysHint: string;
+      passwordMinAgeHoursLabel: string;
+      passwordMinAgeHoursHint: string;
+      passwordResetTtlMinutesLabel: string;
+      passwordResetTtlMinutesHint: string;
+      emailVerificationTtlHoursLabel: string;
+      emailVerificationTtlHoursHint: string;
+      historySectionTitle: string;
+      historySectionHint: string;
+      passwordHistoryCountLabel: string;
+      passwordHistoryCountHint: string;
+      policyPreviewTitle: string;
+      policyTesterLabel: string;
+      policyTesterPlaceholder: string;
+      policyTesterPass: string;
+      policyTesterFail: string;
+      idleExceedsAbsoluteError: string;
+      uniqueExceedsMinLengthError: string;
+      minAgeExceedsMaxAgeError: string;
+      saveButton: string;
+      savingButton: string;
+      savedToast: string;
+      resetDefaultsButton: string;
+      stepUpTitle: string;
+      stepUpDescription: string;
+      stepUpReadyBadge: (time: string) => string;
+      stepUpWithSsoButton: (provider: string) => string;
+      stepUpWithPasskeyButton: string;
+      stepUpVerifying: string;
+      stepUpSuccessToast: string;
+      stepUpFailedToast: string;
+      stepUpPopupBlocked: string;
+      stepUpOrUsePassword: string;
+      stepUpNoMethodHint: string;
+      passwordHintSummary: (minLength: number, extras: string[]) => string;
+      passwordRuleUppercaseShort: string;
+      passwordRuleLowercaseShort: string;
+      passwordRuleNumberShort: string;
+      passwordRuleSymbolShort: string;
+      passwordRuleUniqueShort: (count: number) => string;
+      passwordRuleMaxConsecutiveShort: (count: number) => string;
+      passwordRuleNoUserInfoShort: string;
+      passwordRuleNoCommonShort: string;
+      passwordRuleHistoryShort: (count: number) => string;
+      passwordUniqueError: (count: number) => string;
+      passwordMaxConsecutiveError: (count: number) => string;
+      passwordUserInfoError: string;
+      passwordCommonError: string;
+      passwordPolicyError: (minLength: number, extras: string[]) => string;
+      currentPasswordHint: string;
     };
     sso: {
       googleLabel: string;
@@ -693,12 +774,36 @@ export interface Translations {
       registerDialog: {
         title: string;
         description: string;
+        quickEnrollButton: string;
+        quickStatusTitle: string;
+        quickStatusEmpty: string;
+        quickStatusCount: (count: number) => string;
+        quickBiometricReady: string;
+        quickBiometricUnavailable: string;
+        authenticatorLabel: string;
+        authenticatorPlatformTitle: string;
+        authenticatorPlatformDesc: string;
+        authenticatorCrossTitle: string;
+        authenticatorCrossDesc: string;
+        authenticatorAnyTitle: string;
+        authenticatorAnyDesc: string;
+        suggestedLabels: string;
         nameLabel: string;
         namePlaceholder: string;
         currentPasswordLabel: string;
         passwordMinHint: string;
         submit: string;
         registering: string;
+        stepVerifyPassword: string;
+        stepVerifyIdentity: string;
+        stepBiometricPrompt: string;
+        stepSaveCredential: string;
+        ceremonyTitle: string;
+        ceremonyHint: string;
+        successTitle: string;
+        successDescription: (name: string) => string;
+        addAnotherButton: string;
+        doneButton: string;
         successToast: string;
         failedToast: string;
       };
@@ -714,6 +819,7 @@ export interface Translations {
       removeDialog: {
         title: string;
         description: (name: string) => string;
+        stepUpDescription: (name: string) => string;
         currentPasswordLabel: string;
         submit: string;
         removing: string;
@@ -775,6 +881,13 @@ export interface Translations {
       profileUpdatedToast: string;
       passwordCardTitle: string;
       passwordCardDesc: string;
+      passwordExpiredBannerTitle: string;
+      passwordExpiredBannerDesc: string;
+      passwordLastChangedLabel: string;
+      passwordExpiresAtLabel: string;
+      passwordNeverExpires: string;
+      passwordHistoryNotice: (count: number) => string;
+      passwordMinAgeNotice: (hours: number) => string;
       currentPasswordLabel: string;
       newPasswordLabel: string;
       confirmPasswordLabel: string;
@@ -1149,7 +1262,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       strongAuthRequiredTitle: 'MFA or Passkey Required',
       strongAuthRequiredBody:
         'Your organization requires administrator accounts to enroll either an authenticator app (TOTP) or a WebAuthn passkey before accessing the Admin Console.',
+      passwordExpiredTitle: 'Password Rotation Required',
+      passwordExpiredBody:
+        'Your password has expired under your organization’s security policy. Update your password in the Account Portal before continuing to the Admin Console.',
       openAccountSecurityButton: 'Go to Account Security',
+      openAccountPasswordButton: 'Update Password in Account Portal',
       signOutAndSwitch: 'Sign out and switch account',
       resetPasswordTitle: 'Reset Password',
       resetPasswordDescription:
@@ -1639,9 +1756,9 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         failedToast: 'Failed to revoke all sessions',
       },
       policyCard: {
-        title: 'Administrator Security Policy',
+        title: 'Security, Session & Password Policies',
         description:
-          'Control organization-wide strong authentication requirements for administrator accounts.',
+          'Configure strong authentication enforcement, session lifetimes, concurrency limits, step-up freshness, and password rules.',
         requireAdminStrongAuthLabel:
           'Require MFA or passkey for administrators',
         requireAdminStrongAuthHint:
@@ -1653,6 +1770,106 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         updateFailedToast: 'Failed to update security policy',
         lastUpdatedPrefix: 'Last updated',
         neverUpdated: 'Default (not modified yet)',
+        sessionSectionTitle: 'Session Policy',
+        sessionAbsoluteTtlLabel: 'Maximum session lifetime (hours)',
+        sessionAbsoluteTtlHint: 'Between 5 minutes and 30 days.',
+        sessionIdleTimeoutLabel: 'Idle timeout (minutes)',
+        sessionIdleTimeoutHint: 'Must not exceed maximum session lifetime.',
+        maxConcurrentSessionsLabel: 'Max concurrent sessions per user',
+        maxConcurrentSessionsHint: '0 means unlimited. Oldest sessions are revoked.',
+        stepUpTtlLabel: 'Step-up freshness window (minutes)',
+        stepUpTtlHint: 'How long SSO or passkey verification stays valid for sensitive actions.',
+        passwordSectionTitle: 'Password Strength Rules',
+        passwordSectionHint:
+          'Configure length, character classes, character diversity, consecutive repetition limits, and weak-password protections.',
+        passwordMinLengthLabel: 'Minimum length',
+        passwordMinLengthHint: '8–128 characters.',
+        passwordMinUniqueCharsLabel: 'Min unique characters',
+        passwordMinUniqueCharsHint: '0 = off, up to 32 (≤ min length).',
+        passwordMaxConsecutiveCharsLabel: 'Max repeated chars',
+        passwordMaxConsecutiveCharsHint: '0 = off, max identical run (1–16).',
+        passwordRequireUppercase: 'Require uppercase letter (A–Z)',
+        passwordRequireLowercase: 'Require lowercase letter (a–z)',
+        passwordRequireNumber: 'Require number (0–9)',
+        passwordRequireSymbol: 'Require symbol (!@#$…)',
+        passwordDisallowUserInfo: 'Reject personal info (email or display name)',
+        passwordDisallowUserInfoHint:
+          'Prevents passwords containing the user email local-part or display name.',
+        passwordDisallowCommon: 'Reject common & breached passwords',
+        passwordDisallowCommonHint:
+          'Blocks widely known weak passwords and predictable keyboard patterns.',
+        expirationSectionTitle: 'Expiration Intervals',
+        expirationSectionHint:
+          'Control password rotation windows, cooldowns, and email link lifetimes.',
+        passwordMaxAgeDaysLabel: 'Password expiration (days)',
+        passwordMaxAgeDaysHint: '0 = never expires. Up to 3,650 days.',
+        passwordMinAgeHoursLabel: 'Minimum password age (hours)',
+        passwordMinAgeHoursHint: '0 = no cooldown between changes (0–720h).',
+        passwordResetTtlMinutesLabel: 'Reset link lifetime (minutes)',
+        passwordResetTtlMinutesHint: 'Between 5 minutes and 24 hours (1,440 min).',
+        emailVerificationTtlHoursLabel: 'Verification link lifetime (hours)',
+        emailVerificationTtlHoursHint: 'Between 0.25 hours (15 min) and 168 hours (7 days).',
+        historySectionTitle: 'Password History & Reuse Restrictions',
+        historySectionHint:
+          'Prevent users from cycling back to previously used passwords during password updates or resets.',
+        passwordHistoryCountLabel: 'Password history depth (previous passwords)',
+        passwordHistoryCountHint:
+          '0 = disabled. Set 1–24 to block reusing any of the last N passwords.',
+        policyPreviewTitle: 'Effective Password Policy Preview',
+        policyTesterLabel: 'Test a sample password against draft rules',
+        policyTesterPlaceholder: 'Enter sample password to preview rules…',
+        policyTesterPass: 'Meets all configured password rules',
+        policyTesterFail: 'Blocked by draft policy',
+        idleExceedsAbsoluteError:
+          'Idle timeout cannot exceed maximum session lifetime.',
+        uniqueExceedsMinLengthError:
+          'Minimum unique characters cannot exceed password minimum length.',
+        minAgeExceedsMaxAgeError:
+          'Minimum password age cooldown must be shorter than password expiration interval.',
+        saveButton: 'Save Policy',
+        savingButton: 'Saving…',
+        savedToast: 'Security policy saved',
+        resetDefaultsButton: 'Reset changes',
+        stepUpTitle: 'Identity verification required',
+        stepUpDescription:
+          'Verify your identity using a linked SSO provider or an existing passkey before completing this sensitive action.',
+        stepUpReadyBadge: (time) => `Verified until ${time}`,
+        stepUpWithSsoButton: (provider) => `Verify with ${provider}`,
+        stepUpWithPasskeyButton: 'Verify with passkey',
+        stepUpVerifying: 'Verifying…',
+        stepUpSuccessToast: 'Identity verified',
+        stepUpFailedToast: 'Identity verification failed',
+        stepUpPopupBlocked:
+          'Allow popups for this site to verify with SSO.',
+        stepUpOrUsePassword: 'Or confirm with your password',
+        stepUpNoMethodHint:
+          'Link an SSO account or set a password to verify sensitive changes.',
+        passwordHintSummary: (minLength, extras) =>
+          extras.length > 0
+            ? `Minimum ${minLength} characters · ${extras.join(' · ')}`
+            : `Minimum ${minLength} characters`,
+        passwordRuleUppercaseShort: 'uppercase',
+        passwordRuleLowercaseShort: 'lowercase',
+        passwordRuleNumberShort: 'number',
+        passwordRuleSymbolShort: 'symbol',
+        passwordRuleUniqueShort: (count) => `${count}+ unique chars`,
+        passwordRuleMaxConsecutiveShort: (count) => `max ${count} repeated`,
+        passwordRuleNoUserInfoShort: 'no email/name',
+        passwordRuleNoCommonShort: 'no common passwords',
+        passwordRuleHistoryShort: (count) => `cannot reuse last ${count}`,
+        passwordUniqueError: (count) =>
+          `Password must include at least ${count} distinct characters`,
+        passwordMaxConsecutiveError: (count) =>
+          `Password must not contain more than ${count} identical consecutive characters`,
+        passwordUserInfoError:
+          'Password must not contain your email address or display name',
+        passwordCommonError:
+          'Password is too common or predictable; choose a stronger password',
+        passwordPolicyError: (minLength, extras) =>
+          extras.length > 0
+            ? `Password must be at least ${minLength} characters and include: ${extras.join(', ')}`
+            : `Password must be at least ${minLength} characters`,
+        currentPasswordHint: 'Confirm your current account password.',
       },
       sso: {
         googleLabel: 'Google',
@@ -1807,15 +2024,44 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           action: 'Action',
         },
         registerDialog: {
-          title: 'Register a New Passkey',
+          title: 'Enroll a Passkey',
           description:
-            'Name your passkey and confirm your current password before completing verification on your device.',
+            'Confirm your password, choose an authenticator, and complete biometric or security-key verification on your device.',
+          quickEnrollButton: 'Enroll Passkey',
+          quickStatusTitle: 'Passkeys & Biometrics',
+          quickStatusEmpty: 'No passkeys enrolled yet — add one for passwordless sign-in.',
+          quickStatusCount: (count) =>
+            count === 1
+              ? '1 passkey enrolled for biometric sign-in.'
+              : `${count} passkeys enrolled for biometric sign-in.`,
+          quickBiometricReady: 'Device biometrics available',
+          quickBiometricUnavailable: 'Use a security key or phone',
+          authenticatorLabel: 'Authenticator type',
+          authenticatorPlatformTitle: 'This device',
+          authenticatorPlatformDesc: 'Touch ID, Face ID, or Windows Hello',
+          authenticatorCrossTitle: 'Security key',
+          authenticatorCrossDesc: 'YubiKey, USB, NFC, or phone',
+          authenticatorAnyTitle: 'Any',
+          authenticatorAnyDesc: 'Let browser choose',
+          suggestedLabels: 'Quick labels',
           nameLabel: 'Passkey label',
           namePlaceholder: 'e.g. MacBook Touch ID, YubiKey 5',
           currentPasswordLabel: 'Current password',
           passwordMinHint: 'Confirm your password (minimum 12 characters).',
-          submit: 'Continue to Device Prompt',
-          registering: 'Waiting for device…',
+          submit: 'Verify & Enroll Passkey',
+          registering: 'Waiting for biometric prompt…',
+          stepVerifyPassword: 'Verify account password',
+          stepVerifyIdentity: 'Verify account identity',
+          stepBiometricPrompt: 'Complete biometric or key prompt',
+          stepSaveCredential: 'Save passkey credential',
+          ceremonyTitle: 'Complete verification on your device',
+          ceremonyHint:
+            'Approve the browser prompt using Touch ID, Face ID, Windows Hello, or your security key.',
+          successTitle: 'Passkey Enrolled',
+          successDescription: (name) =>
+            `"${name}" is now registered and ready for phishing-resistant biometric sign-in.`,
+          addAnotherButton: 'Enroll Another',
+          doneButton: 'Done',
           successToast: 'Passkey registered successfully',
           failedToast: 'Failed to register passkey',
         },
@@ -1833,6 +2079,8 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           title: 'Remove passkey?',
           description: (name) =>
             `Confirm your current password to remove "${name}". You will no longer be able to sign in with it.`,
+          stepUpDescription: (name) =>
+            `Confirm your identity to remove "${name}". You will no longer be able to sign in with it.`,
           currentPasswordLabel: 'Current password',
           submit: 'Remove Passkey',
           removing: 'Removing…',
@@ -1900,8 +2148,18 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         passwordCardTitle: 'Change Password',
         passwordCardDesc:
           'Updating your password automatically revokes all other active sessions.',
+        passwordExpiredBannerTitle: 'Your password has expired',
+        passwordExpiredBannerDesc:
+          'Update your password below to restore full access across connected applications and administrative tools.',
+        passwordLastChangedLabel: 'Last changed',
+        passwordExpiresAtLabel: 'Expires',
+        passwordNeverExpires: 'Does not expire',
+        passwordHistoryNotice: (count) =>
+          `Cannot reuse any of your last ${count} password(s).`,
+        passwordMinAgeNotice: (hours) =>
+          `Password changes have a ${hours}-hour cooldown between updates.`,
         currentPasswordLabel: 'Current password',
-        newPasswordLabel: 'New password (min 12 characters)',
+        newPasswordLabel: 'New password',
         confirmPasswordLabel: 'Confirm new password',
         changePasswordButton: 'Update Password',
         passwordChangedToast: 'Password updated and other sessions revoked',
@@ -2300,7 +2558,11 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       strongAuthRequiredTitle: 'مطلوب تفعيل المصادقة الثنائية أو مفتاح مرور',
       strongAuthRequiredBody:
         'تفرض مؤسستك على حسابات المسؤولين تفعيل تطبيق المصادقة (TOTP) أو تسجيل مفتاح مرور (WebAuthn) قبل الوصول إلى لوحة التحكم.',
+      passwordExpiredTitle: 'يجب تحديث كلمة المرور',
+      passwordExpiredBody:
+        'انتهت صلاحية كلمة المرور وفقًا لسياسة الأمان الخاصة بمؤسستك. حدّث كلمة المرور في بوابة الحساب قبل متابعة استخدام لوحة التحكم.',
       openAccountSecurityButton: 'الانتقال إلى أمان الحساب',
+      openAccountPasswordButton: 'تحديث كلمة المرور في بوابة الحساب',
       signOutAndSwitch: 'تسجيل الخروج وتبديل الحساب',
       resetPasswordTitle: 'إعادة تعيين كلمة المرور',
       resetPasswordDescription:
@@ -2789,9 +3051,9 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         failedToast: 'تعذر إبطال جميع الجلسات',
       },
       policyCard: {
-        title: 'سياسة أمان المسؤولين',
+        title: 'سياسات الأمان والجلسات وكلمات المرور',
         description:
-          'التحكم في متطلبات المصادقة القوية على مستوى المؤسسة لحسابات المسؤولين.',
+          'اضبط فرض المصادقة القوية، ومدة صلاحية الجلسات، وحد الجلسات المتزامنة، ونافذة التحقق الإضافي، وقواعد كلمات المرور.',
         requireAdminStrongAuthLabel:
           'فرض المصادقة الثنائية أو مفتاح المرور للمسؤولين',
         requireAdminStrongAuthHint:
@@ -2803,6 +3065,106 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         updateFailedToast: 'تعذر تحديث سياسة الأمان',
         lastUpdatedPrefix: 'آخر تحديث',
         neverUpdated: 'الإعداد الافتراضي (لم يتم تعديله)',
+        sessionSectionTitle: 'سياسة الجلسات',
+        sessionAbsoluteTtlLabel: 'الحد الأقصى لعمر الجلسة (ساعات)',
+        sessionAbsoluteTtlHint: 'بين 5 دقائق و30 يومًا.',
+        sessionIdleTimeoutLabel: 'مهلة الخمول (دقائق)',
+        sessionIdleTimeoutHint: 'يجب ألا تتجاوز الحد الأقصى لعمر الجلسة.',
+        maxConcurrentSessionsLabel: 'الحد الأقصى للجلسات المتزامنة لكل مستخدم',
+        maxConcurrentSessionsHint: '0 يعني غير محدود. تُلغى أقدم الجلسات تلقائيًا.',
+        stepUpTtlLabel: 'نافذة صلاحية التحقق الإضافي (دقائق)',
+        stepUpTtlHint: 'مدة بقاء التحقق عبر SSO أو مفتاح المرور صالحًا للإجراءات الحساسة.',
+        passwordSectionTitle: 'قواعد قوة كلمة المرور',
+        passwordSectionHint:
+          'اضبط الطول الأدنى، وفئات الأحرف، وتنوع الأحرف، وحد التكرار المتتالي، والحماية من الكلمات الضعيفة.',
+        passwordMinLengthLabel: 'الحد الأدنى للطول',
+        passwordMinLengthHint: 'بين 8 و128 حرفًا.',
+        passwordMinUniqueCharsLabel: 'أقل عدد أحرف فريدة',
+        passwordMinUniqueCharsHint: '0 = معطّل، حتى 32 (≤ الطول الأدنى).',
+        passwordMaxConsecutiveCharsLabel: 'أقصى تكرار متتالي',
+        passwordMaxConsecutiveCharsHint: '0 = معطّل، أقصى تكرار لحرف متطابق (1–16).',
+        passwordRequireUppercase: 'يتطلب حرفًا كبيرًا (A–Z)',
+        passwordRequireLowercase: 'يتطلب حرفًا صغيرًا (a–z)',
+        passwordRequireNumber: 'يتطلب رقمًا (0–9)',
+        passwordRequireSymbol: 'يتطلب رمزًا خاصًا (!@#$…)',
+        passwordDisallowUserInfo: 'منع استخدام البيانات الشخصية (البريد أو الاسم)',
+        passwordDisallowUserInfoHint:
+          'يرفض كلمات المرور التي تحتوي على اسم المستخدم من البريد الإلكتروني أو الاسم الظاهر.',
+        passwordDisallowCommon: 'منع كلمات المرور الشائعة والمسرّبة',
+        passwordDisallowCommonHint:
+          'يحظر كلمات المرور الضعيفة المعروفة وأنماط لوحة المفاتيح المتوقعة.',
+        expirationSectionTitle: 'فترات الانتهاء والتدوير',
+        expirationSectionHint:
+          'التحكم في مدة صلاحية كلمات المرور وفترات الانتظار وروابط البريد الإلكتروني.',
+        passwordMaxAgeDaysLabel: 'انتهاء صلاحية كلمة المرور (أيام)',
+        passwordMaxAgeDaysHint: '0 = لا تنتهي أبدًا. حتى 3,650 يومًا.',
+        passwordMinAgeHoursLabel: 'أقل مدة قبل التغيير (ساعات)',
+        passwordMinAgeHoursHint: '0 = دون فترة انتظار بين التغييرات (0–720 ساعة).',
+        passwordResetTtlMinutesLabel: 'صلاحية رابط الاستعادة (دقائق)',
+        passwordResetTtlMinutesHint: 'بين 5 دقائق و24 ساعة (1,440 دقيقة).',
+        emailVerificationTtlHoursLabel: 'صلاحية رابط التحقق (ساعات)',
+        emailVerificationTtlHoursHint: 'بين 0.25 ساعة (15 دقيقة) و168 ساعة (7 أيام).',
+        historySectionTitle: 'سجل كلمات المرور ومنع إعادة الاستخدام',
+        historySectionHint:
+          'يمنع المستخدمين من إعادة استخدام كلمات المرور السابقة عند التحديث أو الاستعادة.',
+        passwordHistoryCountLabel: 'عمق سجل كلمات المرور السابقة',
+        passwordHistoryCountHint:
+          '0 = معطّل. اضبط 1–24 لمنع إعادة استخدام آخر N كلمات مرور.',
+        policyPreviewTitle: 'معاينة سياسة كلمة المرور الفعّالة',
+        policyTesterLabel: 'اختبر كلمة مرور تجريبية وفق المسودة الحالية',
+        policyTesterPlaceholder: 'أدخل كلمة مرور تجريبية لمعاينة القواعد…',
+        policyTesterPass: 'تستوفي جميع قواعد كلمة المرور المضبوطة',
+        policyTesterFail: 'مرفوضة وفق مسودة السياسة',
+        idleExceedsAbsoluteError:
+          'لا يمكن أن تتجاوز مهلة الخمول الحد الأقصى لعمر الجلسة.',
+        uniqueExceedsMinLengthError:
+          'لا يمكن أن يتجاوز الحد الأدنى للأحرف الفريدة الحد الأدنى لطول كلمة المرور.',
+        minAgeExceedsMaxAgeError:
+          'يجب أن تكون مدة الانتظار بين التغييرات أقصر من مدة انتهاء صلاحية كلمة المرور.',
+        saveButton: 'حفظ السياسة',
+        savingButton: 'جارٍ الحفظ…',
+        savedToast: 'تم حفظ سياسة الأمان',
+        resetDefaultsButton: 'تراجع عن التغييرات',
+        stepUpTitle: 'مطلوب تأكيد الهوية',
+        stepUpDescription:
+          'أكّد هويتك عبر مزوّد الدخول الموحّد المرتبط أو مفتاح مرور مسجّل قبل إتمام هذا الإجراء الحساس.',
+        stepUpReadyBadge: (time) => `تم التحقق حتى ${time}`,
+        stepUpWithSsoButton: (provider) => `التحقق عبر ${provider}`,
+        stepUpWithPasskeyButton: 'التحقق بمفتاح مرور',
+        stepUpVerifying: 'جارٍ التحقق…',
+        stepUpSuccessToast: 'تم تأكيد الهوية بنجاح',
+        stepUpFailedToast: 'تعذر تأكيد الهوية',
+        stepUpPopupBlocked:
+          'اسمح بالنوافذ المنبثقة لهذا الموقع لإكمال التحقق عبر SSO.',
+        stepUpOrUsePassword: 'أو أكّد باستخدام كلمة المرور',
+        stepUpNoMethodHint:
+          'اربط حساب SSO أو أضف كلمة مرور للتحقق من الإجراءات الحساسة.',
+        passwordHintSummary: (minLength, extras) =>
+          extras.length > 0
+            ? `${minLength} حرفًا على الأقل · ${extras.join(' · ')}`
+            : `${minLength} حرفًا على الأقل`,
+        passwordRuleUppercaseShort: 'حرفًا كبيرًا',
+        passwordRuleLowercaseShort: 'حرفًا صغيرًا',
+        passwordRuleNumberShort: 'رقمًا',
+        passwordRuleSymbolShort: 'رمزًا',
+        passwordRuleUniqueShort: (count) => `${count}+ أحرف فريدة`,
+        passwordRuleMaxConsecutiveShort: (count) => `بحد أقصى ${count} متطابقة متتالية`,
+        passwordRuleNoUserInfoShort: 'دون البريد أو الاسم',
+        passwordRuleNoCommonShort: 'دون كلمات شائعة',
+        passwordRuleHistoryShort: (count) => `منع تكرار آخر ${count}`,
+        passwordUniqueError: (count) =>
+          `يجب أن تحتوي كلمة المرور على ${count} أحرف مختلفة على الأقل`,
+        passwordMaxConsecutiveError: (count) =>
+          `يجب ألا تحتوي كلمة المرور على أكثر من ${count} أحرف متطابقة متتالية`,
+        passwordUserInfoError:
+          'يجب ألا تحتوي كلمة المرور على بريدك الإلكتروني أو اسمك الظاهر',
+        passwordCommonError:
+          'كلمة المرور شائعة أو متوقعة؛ اختر كلمة مرور أقوى',
+        passwordPolicyError: (minLength, extras) =>
+          extras.length > 0
+            ? `يجب أن تتكون كلمة المرور من ${minLength} حرفًا على الأقل وتحتوي على: ${extras.join('، ')}`
+            : `يجب أن تتكون كلمة المرور من ${minLength} حرفًا على الأقل`,
+        currentPasswordHint: 'أكّد كلمة مرور حسابك الحالية.',
       },
       sso: {
         googleLabel: 'Google',
@@ -2958,13 +3320,42 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         registerDialog: {
           title: 'تسجيل مفتاح مرور جديد',
           description:
-            'اختر اسمًا لمفتاح المرور وأكّد كلمة المرور الحالية قبل إتمام التحقق على جهازك.',
+            'أكّد كلمة المرور واختر نوع المصادِق ثم أتمّ التحقق البيومتري أو باستخدام مفتاح الأمان على جهازك.',
+          quickEnrollButton: 'تسجيل مفتاح مرور',
+          quickStatusTitle: 'مفاتيح المرور والمصادقة البيومترية',
+          quickStatusEmpty: 'لا توجد مفاتيح مرور مسجلة بعد — أضف واحدًا لتسجيل دخول بدون كلمة مرور.',
+          quickStatusCount: (count) =>
+            count === 1
+              ? 'مفتاح مرور واحد مسجل للدخول البيومتري.'
+              : `${count} مفاتيح مرور مسجلة للدخول البيومتري.`,
+          quickBiometricReady: 'المصادقة البيومترية متاحة على هذا الجهاز',
+          quickBiometricUnavailable: 'استخدم مفتاح أمان أو هاتفًا آخر',
+          authenticatorLabel: 'نوع المصادِق',
+          authenticatorPlatformTitle: 'هذا الجهاز',
+          authenticatorPlatformDesc: 'Touch ID أو Face ID أو Windows Hello',
+          authenticatorCrossTitle: 'مفتاح أمان',
+          authenticatorCrossDesc: 'YubiKey أو USB أو NFC أو الهاتف',
+          authenticatorAnyTitle: 'أي نوع',
+          authenticatorAnyDesc: 'اختيار تلقائي من المتصفح',
+          suggestedLabels: 'تسميات سريعة',
           nameLabel: 'اسم مفتاح المرور',
           namePlaceholder: 'مثال: MacBook Touch ID أو YubiKey',
           currentPasswordLabel: 'كلمة المرور الحالية',
           passwordMinHint: 'أكّد كلمة المرور (12 حرفًا على الأقل).',
-          submit: 'المتابعة إلى مطالبة الجهاز',
-          registering: 'بانتظار استجابة الجهاز…',
+          submit: 'التحقق وتسجيل مفتاح المرور',
+          registering: 'بانتظار التحقق البيومتري…',
+          stepVerifyPassword: 'التحقق من كلمة مرور الحساب',
+          stepVerifyIdentity: 'التحقق من هوية الحساب',
+          stepBiometricPrompt: 'إتمام التحقق البيومتري أو مفتاح الأمان',
+          stepSaveCredential: 'حفظ مفتاح المرور',
+          ceremonyTitle: 'أكمل التحقق على جهازك',
+          ceremonyHint:
+            'وافق على مطالبة المتصفح عبر Touch ID أو Face ID أو Windows Hello أو مفتاح الأمان.',
+          successTitle: 'تم تسجيل مفتاح المرور',
+          successDescription: (name) =>
+            `أصبح "${name}" مسجلًا وجاهزًا لتسجيل الدخول البيومتري المقاوم للتصيد.`,
+          addAnotherButton: 'تسجيل مفتاح آخر',
+          doneButton: 'تم',
           successToast: 'تم تسجيل مفتاح المرور بنجاح',
           failedToast: 'تعذر تسجيل مفتاح المرور',
         },
@@ -2982,6 +3373,8 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
           title: 'هل تريد إزالة مفتاح المرور؟',
           description: (name) =>
             `أكّد كلمة المرور الحالية لإزالة "${name}". لن تتمكن من استخدامه لتسجيل الدخول بعد ذلك.`,
+          stepUpDescription: (name) =>
+            `أكّد هويتك لإزالة "${name}". لن تتمكن من استخدامه لتسجيل الدخول بعد ذلك.`,
           currentPasswordLabel: 'كلمة المرور الحالية',
           submit: 'إزالة مفتاح المرور',
           removing: 'جارٍ الإزالة…',
@@ -3048,8 +3441,18 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
         passwordCardTitle: 'تغيير كلمة المرور',
         passwordCardDesc:
           'يؤدي تغيير كلمة المرور إلى إبطال جميع الجلسات الأخرى النشطة تلقائيًا.',
+        passwordExpiredBannerTitle: 'انتهت صلاحية كلمة المرور الخاصة بك',
+        passwordExpiredBannerDesc:
+          'حدّث كلمة المرور أدناه لاستعادة الوصول الكامل إلى التطبيقات المتصلة ولوحة الإدارة.',
+        passwordLastChangedLabel: 'آخر تغيير',
+        passwordExpiresAtLabel: 'تنتهي في',
+        passwordNeverExpires: 'لا تنتهي',
+        passwordHistoryNotice: (count) =>
+          `لا يمكن إعادة استخدام أي من آخر ${count} كلمات مرور.`,
+        passwordMinAgeNotice: (hours) =>
+          `تخضع تغييرات كلمة المرور لفترة انتظار قدرها ${hours} ساعة بين كل تحديث وآخر.`,
         currentPasswordLabel: 'كلمة المرور الحالية',
-        newPasswordLabel: 'كلمة المرور الجديدة (12 حرفًا على الأقل)',
+        newPasswordLabel: 'كلمة المرور الجديدة',
         confirmPasswordLabel: 'تأكيد كلمة المرور الجديدة',
         changePasswordButton: 'تحديث كلمة المرور',
         passwordChangedToast: 'تم تحديث كلمة المرور وإبطال الجلسات الأخرى',

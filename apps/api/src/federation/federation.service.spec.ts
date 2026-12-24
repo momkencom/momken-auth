@@ -479,4 +479,96 @@ describe('FederationService', () => {
     );
     expect(unlinkAudit.rows).toHaveLength(1);
   });
+
+  it('verifies session-bound SSO step_up for matching identity and rejects mismatched accounts', async () => {
+    const adminId = await seedPrincipal('admin@example.com', {
+      verified: true,
+      withPassword: true,
+    });
+    const aliceId = await seedPrincipal('alice@example.com', {
+      verified: true,
+      withPassword: false,
+    });
+    await service.updateAdminProvider(adminId, 'google', {
+      enabled: true,
+      clientId: 'g-stepup-id',
+      clientSecret: 'g-stepup-secret',
+    });
+
+    const now = Date.now();
+    await database.query(
+      'INSERT INTO external_identities (id, principal_id, provider, provider_user_id, email, display_name, linked_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        randomUUID(),
+        aliceId,
+        'google',
+        'google-sub-123',
+        'alice@example.com',
+        'Alice',
+        now,
+        now,
+      ],
+    );
+    await database.query(
+      'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, step_up_verified_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
+      ['sess-alice', aliceId, 'hash-alice', now + 600_000, now, now],
+    );
+
+    const stepUpFlow = await service.beginAuthorization(
+      'google',
+      'step_up',
+      aliceId,
+      'sess-alice',
+    );
+    const result = await service.handleCallback({
+      code: 'step-up-code',
+      state: new URL(stepUpFlow.url).searchParams.get('state')!,
+      cookieNonce: stepUpFlow.nonce,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.intent).toBe('step_up');
+
+    const sessionRow = await database.query<{
+      step_up_verified_at: number | null;
+    }>('SELECT step_up_verified_at FROM auth_sessions WHERE id = ?', [
+      'sess-alice',
+    ]);
+    expect(sessionRow.rows[0]?.step_up_verified_at).toBeTruthy();
+
+    // Another user cannot step up using Alice's Google subject
+    const bobId = await seedPrincipal('bob@example.com', {
+      verified: true,
+      withPassword: false,
+    });
+    await database.query(
+      'INSERT INTO external_identities (id, principal_id, provider, provider_user_id, email, display_name, linked_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        randomUUID(),
+        bobId,
+        'google',
+        'google-sub-bob',
+        'bob@example.com',
+        'Bob',
+        now,
+        now,
+      ],
+    );
+    await database.query(
+      'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, step_up_verified_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
+      ['sess-bob', bobId, 'hash-bob', now + 600_000, now, now],
+    );
+    const bobFlow = await service.beginAuthorization(
+      'google',
+      'step_up',
+      bobId,
+      'sess-bob',
+    );
+    await expect(
+      service.handleCallback({
+        code: 'step-up-bob-mismatch',
+        state: new URL(bobFlow.url).searchParams.get('state')!,
+        cookieNonce: bobFlow.nonce,
+      }),
+    ).rejects.toThrow('does not match your linked identity');
+  });
 });

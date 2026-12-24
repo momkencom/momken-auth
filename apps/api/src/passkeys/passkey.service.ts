@@ -9,7 +9,12 @@ import {
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { verify } from '@node-rs/argon2';
 import { DatabaseService } from '../database/database.service.js';
-import { resolveSessionPolicy } from '../auth/session-policy.js';
+import {
+  enforceConcurrentSessionLimit,
+  isStepUpFresh,
+  loadSecurityPolicy,
+  stepUpValidUntilIso,
+} from '../auth/security-policy.js';
 import {
   WEBAUTHN_ADAPTER,
   type AuthenticationResponseJSON,
@@ -77,28 +82,65 @@ export class PasskeyService {
     @Inject(WEBAUTHN_ADAPTER) private readonly webauthn: WebAuthnAdapter,
   ) {}
 
-  async beginRegistration(principalId: string, currentPassword: string) {
+  private async verifyReauth(
+    principalId: string,
+    reauth: { currentPassword?: string; sessionId?: string },
+  ): Promise<void> {
+    if (reauth.currentPassword) {
+      const credentials = await this.database.query<{ secret_hash: string }>(
+        "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
+        [principalId],
+      );
+      const secretHash = credentials.rows[0]?.secret_hash;
+      if (
+        secretHash &&
+        (await verify(secretHash, reauth.currentPassword).catch(() => false))
+      ) {
+        return;
+      }
+      throw new UnauthorizedException('Reauthentication required');
+    }
+
+    if (reauth.sessionId) {
+      const [{ policy }, sessionRows] = await Promise.all([
+        loadSecurityPolicy(this.database.query.bind(this.database)),
+        this.database.query<{ step_up_verified_at: number | null }>(
+          'SELECT step_up_verified_at FROM auth_sessions WHERE id = ? AND principal_id = ? AND revoked_at IS NULL AND expires_at > ? LIMIT 1',
+          [reauth.sessionId, principalId, Date.now()],
+        ),
+      ]);
+      const verifiedAt = sessionRows.rows[0]?.step_up_verified_at ?? null;
+      if (isStepUpFresh(verifiedAt, policy.stepUpTtlMs)) {
+        return;
+      }
+    }
+
+    throw new UnauthorizedException('Reauthentication required');
+  }
+
+  async beginRegistration(
+    principalId: string,
+    reauth: string | { currentPassword?: string; sessionId?: string },
+    authenticatorAttachment?: 'platform' | 'cross-platform',
+  ) {
     const config = webAuthnConfig();
+    const reauthInput =
+      typeof reauth === 'string' ? { currentPassword: reauth } : reauth;
+    await this.verifyReauth(principalId, reauthInput);
     const rows = await this.database.query<{
       subject: string;
       display_name: string | null;
       email: string;
-      secret_hash: string;
       status: string;
     }>(
-      `SELECT p.subject, p.display_name, p.status, e.email, c.secret_hash
+      `SELECT p.subject, p.display_name, p.status, e.email
        FROM principals p
        INNER JOIN email_addresses e ON e.principal_id = p.id
-       INNER JOIN credentials c ON c.principal_id = p.id AND c.kind = 'password'
        WHERE p.id = ? AND e.verified_at IS NOT NULL LIMIT 1`,
       [principalId],
     );
     const principal = rows.rows[0];
-    if (
-      !principal ||
-      principal.status !== 'active' ||
-      !(await verify(principal.secret_hash, currentPassword).catch(() => false))
-    ) {
+    if (!principal || principal.status !== 'active') {
       throw new UnauthorizedException('Reauthentication required');
     }
     const existing = await this.database.query<{
@@ -123,6 +165,7 @@ export class PasskeyService {
       authenticatorSelection: {
         residentKey: 'required',
         userVerification: 'required',
+        ...(authenticatorAttachment ? { authenticatorAttachment } : {}),
       },
     });
     const challengeId = await this.saveChallenge(
@@ -303,9 +346,11 @@ export class PasskeyService {
     }
     const now = Date.now();
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = now + resolveSessionPolicy().absoluteTtlMs;
+    let expiresAt = now;
     try {
       await this.database.transaction(async (query) => {
+        const { policy } = await loadSecurityPolicy(query);
+        expiresAt = now + policy.sessionAbsoluteTtlMs;
         const updated = await query(
           'UPDATE passkey_credentials SET counter = ?, device_type = ?, backed_up = ?, last_used_at = ? WHERE id = ? AND counter = ?',
           [
@@ -319,6 +364,12 @@ export class PasskeyService {
         );
         if (updated.rowCount !== 1)
           throw new UnauthorizedException('Passkey authentication failed');
+        const evictedSessions = await enforceConcurrentSessionLimit(
+          query,
+          passkey.principal_id,
+          policy.maxConcurrentSessions,
+          now,
+        );
         await query(
           'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
           [
@@ -340,6 +391,7 @@ export class PasskeyService {
             JSON.stringify({
               method: 'passkey',
               credentialId: passkey.credential_id,
+              ...(evictedSessions > 0 ? { evictedSessions } : {}),
             }),
             now,
           ],
@@ -349,6 +401,147 @@ export class PasskeyService {
       throw new UnauthorizedException('Passkey authentication failed');
     }
     return { token, expiresAt: new Date(expiresAt) };
+  }
+
+  async beginStepUpAuthentication(principalId: string) {
+    const config = webAuthnConfig();
+    const existing = await this.database.query<{
+      credential_id: string;
+      transports_json: string;
+    }>(
+      'SELECT credential_id, transports_json FROM passkey_credentials WHERE principal_id = ?',
+      [principalId],
+    );
+    if (existing.rows.length === 0) {
+      throw new UnprocessableEntityException(
+        'No passkeys are registered on this account',
+      );
+    }
+    const options = await this.webauthn.generateAuthenticationOptions({
+      rpID: config.rpId,
+      timeout: 60_000,
+      userVerification: 'required',
+      allowCredentials: existing.rows.map((credential) => ({
+        id: credential.credential_id,
+        transports: JSON.parse(credential.transports_json) as string[],
+      })),
+    });
+    const challengeId = await this.saveChallenge(
+      principalId,
+      options.challenge,
+      'step_up',
+    );
+    return { options, challengeId };
+  }
+
+  async finishStepUpAuthentication(
+    principalId: string,
+    sessionId: string,
+    challengeId: string,
+    response: AuthenticationResponseJSON,
+  ): Promise<{ verified: true; stepUpValidUntil: string }> {
+    const config = webAuthnConfig();
+    const rows = await this.database.query<{
+      id: string;
+      principal_id: string;
+      credential_id: string;
+      public_key: string;
+      counter: number;
+      transports_json: string;
+      status: string;
+    }>(
+      `SELECT pc.id, pc.principal_id, pc.credential_id, pc.public_key, pc.counter, pc.transports_json, p.status
+       FROM passkey_credentials pc
+       INNER JOIN principals p ON p.id = pc.principal_id
+       WHERE pc.credential_id = ? AND pc.principal_id = ? LIMIT 1`,
+      [response.id, principalId],
+    );
+    const passkey = rows.rows[0];
+    if (!passkey || passkey.status !== 'active') {
+      throw new UnauthorizedException('Passkey step-up verification failed');
+    }
+    if (response.response.userHandle) {
+      const userHandle = Buffer.from(
+        response.response.userHandle,
+        'base64url',
+      ).toString();
+      if (userHandle !== principalId) {
+        throw new UnauthorizedException('Passkey step-up verification failed');
+      }
+    }
+    const challenge = await this.consumeChallenge(
+      challengeId,
+      principalId,
+      'step_up',
+    );
+    let verification;
+    try {
+      verification = await this.webauthn.verifyAuthenticationResponse({
+        response,
+        expectedChallenge: (value) =>
+          createChallengeHash(value) === challenge.challenge_hash,
+        expectedOrigin: config.origin,
+        expectedRPID: config.rpId,
+        requireUserVerification: true,
+        credential: {
+          id: passkey.credential_id,
+          publicKey: new Uint8Array(
+            Buffer.from(passkey.public_key, 'base64url'),
+          ),
+          counter: passkey.counter,
+          transports: JSON.parse(passkey.transports_json) as string[],
+        },
+      });
+    } catch {
+      throw new UnauthorizedException('Passkey step-up verification failed');
+    }
+    if (
+      !verification.verified ||
+      !verification.authenticationInfo.userVerified
+    ) {
+      throw new UnauthorizedException('Passkey step-up verification failed');
+    }
+    const now = Date.now();
+    const stepUpValidUntil = await this.database.transaction(async (query) => {
+      const { policy } = await loadSecurityPolicy(query);
+      const updated = await query(
+        'UPDATE passkey_credentials SET counter = ?, device_type = ?, backed_up = ?, last_used_at = ? WHERE id = ? AND counter = ?',
+        [
+          verification.authenticationInfo.newCounter,
+          verification.authenticationInfo.credentialDeviceType,
+          verification.authenticationInfo.credentialBackedUp,
+          now,
+          passkey.id,
+          passkey.counter,
+        ],
+      );
+      if (updated.rowCount !== 1) {
+        throw new UnauthorizedException('Passkey step-up verification failed');
+      }
+      const sessionUpdate = await query(
+        'UPDATE auth_sessions SET step_up_verified_at = ? WHERE id = ? AND principal_id = ? AND revoked_at IS NULL AND expires_at > ?',
+        [now, sessionId, principalId, now],
+      );
+      if (sessionUpdate.rowCount !== 1) {
+        throw new UnauthorizedException('Session is no longer active');
+      }
+      await query(
+        'INSERT INTO audit_events (id, actor_principal_id, event_type, outcome, correlation_id, metadata_json, occurred_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        [
+          randomUUID(),
+          principalId,
+          'auth.step_up_verified',
+          'success',
+          JSON.stringify({
+            method: 'passkey',
+            credentialId: passkey.credential_id,
+          }),
+          now,
+        ],
+      );
+      return stepUpValidUntilIso(now, policy.stepUpTtlMs, now)!;
+    });
+    return { verified: true, stepUpValidUntil };
   }
 
   async listCredentials(principalId: string) {
@@ -413,7 +606,7 @@ export class PasskeyService {
   async removeCredential(
     principalId: string,
     credentialId: string,
-    currentPassword: string,
+    reauth: string | { currentPassword?: string; sessionId?: string },
   ): Promise<{ removed: true }> {
     const owned = await this.database.query<{ credential_id: string }>(
       'SELECT credential_id FROM passkey_credentials WHERE principal_id = ? AND credential_id = ? LIMIT 1',
@@ -421,18 +614,9 @@ export class PasskeyService {
     );
     if (!owned.rows[0])
       throw new UnprocessableEntityException('Passkey not found');
-    const credentials = await this.database.query<{ secret_hash: string }>(
-      "SELECT secret_hash FROM credentials WHERE principal_id = ? AND kind = 'password' LIMIT 1",
-      [principalId],
-    );
-    if (
-      !credentials.rows[0] ||
-      !(await verify(credentials.rows[0].secret_hash, currentPassword).catch(
-        () => false,
-      ))
-    ) {
-      throw new UnauthorizedException('Reauthentication required');
-    }
+    const reauthInput =
+      typeof reauth === 'string' ? { currentPassword: reauth } : reauth;
+    await this.verifyReauth(principalId, reauthInput);
     const now = Date.now();
     const result = await this.database.transaction(async (query) => {
       const policyRows = await query<{
@@ -492,7 +676,7 @@ export class PasskeyService {
   private async saveChallenge(
     principalId: string | null,
     challenge: string,
-    type: 'registration' | 'authentication',
+    type: 'registration' | 'authentication' | 'step_up',
   ): Promise<string> {
     const now = Date.now();
     const id = randomUUID();
@@ -517,7 +701,7 @@ export class PasskeyService {
   private async consumeChallenge(
     challengeId: string,
     principalId: string | null,
-    type: 'registration' | 'authentication',
+    type: 'registration' | 'authentication' | 'step_up',
   ) {
     const now = Date.now();
     return this.database.transaction(async (query) => {

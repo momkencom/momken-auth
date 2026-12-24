@@ -5,9 +5,12 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -27,7 +30,7 @@ export class CreatePrincipalDto {
   email!: string;
 
   @IsString()
-  @MinLength(12)
+  @MinLength(1)
   @MaxLength(256)
   password!: string;
 
@@ -143,7 +146,104 @@ export class UpdateClientDto {
 }
 
 export class UpdateSecurityPolicyDto {
+  @IsOptional()
   @IsBoolean()
-  requireAdminStrongAuth!: boolean;
+  requireAdminStrongAuth?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(300_000)
+  @Max(2_592_000_000)
+  sessionAbsoluteTtlMs?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60_000)
+  @Max(2_592_000_000)
+  sessionIdleTimeoutMs?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  maxConcurrentSessions?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60_000)
+  @Max(3_600_000)
+  stepUpTtlMs?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(8)
+  @Max(128)
+  passwordMinLength?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireUppercase?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireLowercase?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireNumber?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordRequireSymbol?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(32)
+  passwordMinUniqueChars?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(16)
+  passwordMaxConsecutiveChars?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordDisallowUserInfo?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  passwordDisallowCommon?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(3650)
+  passwordMaxAgeDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(720)
+  passwordMinAgeHours?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(24)
+  passwordHistoryCount?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(300_000)
+  @Max(86_400_000)
+  passwordResetTtlMs?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(900_000)
+  @Max(604_800_000)
+  emailVerificationTtlMs?: number;
 }
 

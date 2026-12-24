@@ -976,4 +976,178 @@ describe('Authentication API (e2e)', () => {
       .set('Cookie', cookie2)
       .expect(401);
   });
+
+  it('configures session and password policies via admin API and enforces them at runtime', async () => {
+    await request(app.getHttpServer())
+      .post('/v1/auth/admin/bootstrap')
+      .send({ password: 'admin-super-secret-password' })
+      .expect(201);
+
+    const adminLogin = await request(app.getHttpServer())
+      .post('/v1/auth/login')
+      .send({
+        email: 'admin@momken.com',
+        password: 'admin-super-secret-password',
+      })
+      .expect(200);
+    const adminCookie = (
+      Array.isArray(adminLogin.headers['set-cookie'])
+        ? adminLogin.headers['set-cookie'][0]
+        : adminLogin.headers['set-cookie']
+    )!.split(';')[0]!;
+
+    // Update policy: 8+ chars with uppercase+number, unique/consecutive/user/common/history/expiration tuning, max 2 concurrent sessions
+    const updated = await request(app.getHttpServer())
+      .patch('/v1/admin/security-policy')
+      .set('Cookie', adminCookie)
+      .send({
+        passwordMinLength: 8,
+        passwordRequireUppercase: true,
+        passwordRequireNumber: true,
+        passwordMinUniqueChars: 6,
+        passwordMaxConsecutiveChars: 2,
+        passwordDisallowUserInfo: true,
+        passwordDisallowCommon: true,
+        passwordMaxAgeDays: 90,
+        passwordMinAgeHours: 0,
+        passwordHistoryCount: 3,
+        passwordResetTtlMs: 900_000,
+        emailVerificationTtlMs: 7_200_000,
+        maxConcurrentSessions: 2,
+        sessionAbsoluteTtlMs: 3_600_000,
+        sessionIdleTimeoutMs: 600_000,
+        stepUpTtlMs: 120_000,
+      })
+      .expect(200);
+
+    expect(updated.body).toMatchObject({
+      passwordMinLength: 8,
+      passwordRequireUppercase: true,
+      passwordRequireNumber: true,
+      passwordMinUniqueChars: 6,
+      passwordMaxConsecutiveChars: 2,
+      passwordDisallowUserInfo: true,
+      passwordDisallowCommon: true,
+      passwordMaxAgeDays: 90,
+      passwordMinAgeHours: 0,
+      passwordHistoryCount: 3,
+      passwordResetTtlMs: 900_000,
+      emailVerificationTtlMs: 7_200_000,
+      maxConcurrentSessions: 2,
+      sessionAbsoluteTtlMs: 3_600_000,
+      sessionIdleTimeoutMs: 600_000,
+      stepUpTtlMs: 120_000,
+    });
+
+    // Public password-policy endpoint reflects updated password policy without leaking session/token TTLs
+    await request(app.getHttpServer())
+      .get('/v1/auth/password-policy')
+      .expect(200)
+      .expect({
+        passwordMinLength: 8,
+        passwordRequireUppercase: true,
+        passwordRequireLowercase: false,
+        passwordRequireNumber: true,
+        passwordRequireSymbol: false,
+        passwordMinUniqueChars: 6,
+        passwordMaxConsecutiveChars: 2,
+        passwordDisallowUserInfo: true,
+        passwordDisallowCommon: true,
+        passwordMaxAgeDays: 90,
+        passwordMinAgeHours: 0,
+        passwordHistoryCount: 3,
+      });
+
+    // Reject registration missing required uppercase + number, common passwords, excessive repeats, or email tokens
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'policy-user@example.com',
+        password: 'lowercaseonly',
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'policy-user@example.com',
+        password: 'Password123',
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'policy-user@example.com',
+        password: 'Policy99!Extra',
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'policy-user@example.com',
+        password: 'AAA9bcdef',
+      })
+      .expect(400);
+
+    // Accept registration matching all strength rules
+    await request(app.getHttpServer())
+      .post('/v1/auth/register')
+      .send({
+        email: 'policy-user@example.com',
+        password: 'ValidPass9!',
+      })
+      .expect(202);
+    const verificationToken = new URL(
+      mailer.messages[0]!.text.match(/https?:\/\/\S+/)![0],
+    ).searchParams.get('token');
+    await request(app.getHttpServer())
+      .post('/v1/auth/verify-email')
+      .send({ token: verificationToken })
+      .expect(200);
+
+    // Log in 3 times with maxConcurrentSessions=2; first session is evicted
+    const loginAndGetCookie = async () => {
+      const res = await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .send({ email: 'policy-user@example.com', password: 'ValidPass9!' })
+        .expect(200);
+      return (
+        Array.isArray(res.headers['set-cookie'])
+          ? res.headers['set-cookie'][0]
+          : res.headers['set-cookie']
+      )!.split(';')[0]!;
+    };
+
+    const s1 = await loginAndGetCookie();
+    const s2 = await loginAndGetCookie();
+    const s3 = await loginAndGetCookie();
+
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', s1)
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', s2)
+      .expect(200);
+    const meRes = await request(app.getHttpServer())
+      .get('/v1/auth/me')
+      .set('Cookie', s3)
+      .expect(200);
+    expect(meRes.body.passwordChangedAt).toEqual(expect.any(String));
+    expect(meRes.body.passwordExpiresAt).toEqual(expect.any(String));
+    expect(meRes.body.passwordExpired).toBe(false);
+
+    // Reject reusing recent password from password_history
+    await request(app.getHttpServer())
+      .post('/v1/auth/change-password')
+      .set('Cookie', s3)
+      .send({
+        currentPassword: 'ValidPass9!',
+        newPassword: 'ValidPass9!',
+      })
+      .expect(400);
+  });
 });

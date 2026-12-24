@@ -88,6 +88,9 @@ describe('PasskeyService', () => {
         timeout: 60000,
         rpId: options.rpID,
         userVerification: options.userVerification ?? 'required',
+        ...(options.allowCredentials
+          ? { allowCredentials: options.allowCredentials }
+          : {}),
       } as never;
     },
     verifyAuthenticationResponse: async (options) => {
@@ -183,6 +186,39 @@ describe('PasskeyService', () => {
       { challenge_type: 'registration', consumed_at: null },
     ]);
     expect(calls).toContain('registration:auth.example.com');
+  });
+
+  it('passes optional authenticatorAttachment while enforcing resident key and user verification', async () => {
+    const platform = await service.beginRegistration(
+      'principal-1',
+      'a-strong-test-password',
+      'platform',
+    );
+    expect(platform.options.authenticatorSelection).toEqual({
+      residentKey: 'required',
+      userVerification: 'required',
+      authenticatorAttachment: 'platform',
+    });
+
+    const crossPlatform = await service.beginRegistration(
+      'principal-1',
+      'a-strong-test-password',
+      'cross-platform',
+    );
+    expect(crossPlatform.options.authenticatorSelection).toEqual({
+      residentKey: 'required',
+      userVerification: 'required',
+      authenticatorAttachment: 'cross-platform',
+    });
+
+    const anyAttachment = await service.beginRegistration(
+      'principal-1',
+      'a-strong-test-password',
+    );
+    expect(anyAttachment.options.authenticatorSelection).toEqual({
+      residentKey: 'required',
+      userVerification: 'required',
+    });
   });
 
   it('registers a verified passkey and exposes metadata without the public key', async () => {
@@ -480,5 +516,70 @@ describe('PasskeyService', () => {
     await expect(
       service.beginRegistration('principal-1', 'a-strong-test-password'),
     ).rejects.toThrow('WEBAUTHN_RP_ID must match WEBAUTHN_ORIGIN');
+  });
+
+  it('allows an SSO-only principal with no password to enroll and revoke passkeys only with a fresh session step-up', async () => {
+    const now = Date.now();
+    await database.query(
+      "DELETE FROM credentials WHERE principal_id = 'principal-1' AND kind = 'password'",
+    );
+    await database.query(
+      'INSERT INTO auth_sessions (id, principal_id, token_hash, expires_at, last_activity_at, step_up_verified_at, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
+      ['sess-sso-1', 'principal-1', 'hash-sso-1', now + 600_000, now, now],
+    );
+
+    // Without step-up or password -> fail closed
+    await expect(
+      service.beginRegistration('principal-1', { sessionId: 'sess-sso-1' }),
+    ).rejects.toThrow('Reauthentication required');
+
+    // Mark expired step-up -> still fail closed
+    await database.query(
+      'UPDATE auth_sessions SET step_up_verified_at = ? WHERE id = ?',
+      [now - 600_000, 'sess-sso-1'],
+    );
+    await expect(
+      service.beginRegistration('principal-1', { sessionId: 'sess-sso-1' }),
+    ).rejects.toThrow('Reauthentication required');
+
+    // Fresh step-up -> enrollment succeeds
+    await database.query(
+      'UPDATE auth_sessions SET step_up_verified_at = ? WHERE id = ?',
+      [now, 'sess-sso-1'],
+    );
+    const registration = await service.beginRegistration('principal-1', {
+      sessionId: 'sess-sso-1',
+    });
+    await service.finishRegistration(
+      'principal-1',
+      registration.challengeId,
+      registrationResponse('credential-1'),
+      'SSO Touch ID',
+    );
+
+    // Passkey step-up ceremony refreshes step_up_verified_at and writes audit event
+    const stepUpOptions =
+      await service.beginStepUpAuthentication('principal-1');
+    expect(stepUpOptions.options.allowCredentials).toHaveLength(1);
+    const stepUpResult = await service.finishStepUpAuthentication(
+      'principal-1',
+      'sess-sso-1',
+      stepUpOptions.challengeId,
+      authenticationResponse('credential-1'),
+    );
+    expect(stepUpResult.verified).toBe(true);
+    expect(stepUpResult.stepUpValidUntil).toBeTruthy();
+
+    // Remove using fresh step-up succeeds
+    await expect(
+      service.removeCredential('principal-1', 'credential-1', {
+        sessionId: 'sess-sso-1',
+      }),
+    ).resolves.toEqual({ removed: true });
+
+    const auditRows = await database.query<{ event_type: string }>(
+      "SELECT event_type FROM audit_events WHERE event_type = 'auth.step_up_verified'",
+    );
+    expect(auditRows.rows).toHaveLength(1);
   });
 });

@@ -53,10 +53,10 @@
 }
 
 :root {
-    --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-    --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-heading: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-    --font-arabic: "IBM Plex Sans Arabic", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-arabic: "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
 
     /* OpenAI Light: pure white canvas, whisper-gray sidebar/surfaces, #0D0D0D ink, restrained #10A37F emerald */
     --background: #ffffff;
@@ -155,7 +155,7 @@
   }
   h1, h2, h3, h4 {
     font-family: var(--font-heading);
-    letter-spacing: -0.025em;
+    letter-spacing: -0.015em;
     text-wrap: balance;
   }
   html[lang="ar"] h1,
